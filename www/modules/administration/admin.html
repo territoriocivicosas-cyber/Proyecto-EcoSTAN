@@ -14,6 +14,7 @@
     <script src="https://cdn.jsdelivr.net/npm/osmtogeojson@3.0.0-beta.5/osmtogeojson.js"></script>
 
     <link rel="stylesheet" href="admin.css">
+    <link rel="stylesheet" href="ciudadania-admin.css">
 </head>
 <body>
 <div class="app-shell">
@@ -49,6 +50,7 @@
                     <option value="reportes_abandonados" id="optAbandonados">🗑️ Reportar problemas de la ciudad</option>
                     <option value="reportes_violencia_animal" id="optViolenciaAnimal">🐾 Violencia Animal</option>
                     <option value="reportes_ciudadania" id="optCiudadania">💡 Ciudadanía Activa</option>
+                    <option value="propuestas_ciudadania" id="optPropuestas">🗳️ Propuestas ciudadanas</option>
                     <option value="usuarios_registrados" id="optUsuarios">👥 Usuarios Registrados</option>
                     <option value="usuarios_bloqueados" id="optBloqueados">🚫 Usuarios Bloqueados</option>
                     <option value="gestion_banners" id="optBanners">📢 Gestión de Banners y Publicidad</option>
@@ -56,6 +58,9 @@
                     <option value="operacion_recicladores">🚚 Recicladores (CicloGo)</option>
                     <option value="operacion_pesajes">⚖️ Báscula y pesajes (CicloGo)</option>
                     <option value="operacion_ecas">🏢 Empresas ECA (CicloGo)</option>
+                    <option value="operacion_puntos">📍 Puntos de entrega (plan B reciclaje)</option>
+                    <option value="operacion_interesados">🙋 Quiero participar (recicladores)</option>
+                    <option value="operacion_politica">⭐ Política de EcoPuntos</option>
                     <option value="analitica_kpi" id="optKpi">📈 Analítica Ejecutiva e IA</option>
                     <option value="plan_premium" id="optPremium">💎 Plan Premium</option>
                     <option value="superadmin_panel" id="optSuperadmin">🛡️ Superadministrador</option>
@@ -273,6 +278,9 @@
         <!-- OPERACIÓN DE RECICLADORES (datos de CicloGo vía puente) -->
         <div id="panelOperacion" style="display: none;"><div id="operacionContenido"></div></div>
 
+        <!-- CIUDADANÍA ACTIVA: PROPUESTAS, RADICADOS, RESPUESTAS Y DOCUMENTOS (ciudadania-admin.js) -->
+        <div id="panelPropuestasCA" style="display: none;"></div>
+
         <!-- MÓDULO DE RUTAS Y LOGÍSTICA -->
         <div id="panelRutas" style="display: none;">
             <!-- HOY -->
@@ -294,7 +302,8 @@
                     <div>
                         <div class="rt-barra">
                             <select id="mapaRutaMun" onchange="cargarBarriosMapa()"><option>Bucaramanga</option><option>Floridablanca</option><option>Girón</option><option>Piedecuesta</option></select>
-                            <button type="button" class="btn-chat-admin" onclick="descargarLimitesOSM()" title="Se hace una sola vez por municipio">⬇️ Cargar límites de barrios</button>
+                            <button type="button" class="btn-chat-admin" onclick="descargarLimitesOSM()" title="Trae los barrios de OpenStreetMap">⬇️ Cargar límites de barrios</button>
+                            <button type="button" class="btn-chat-admin" onclick="agregarBarrioManual()" title="Escribe el nombre y toca el mapa">➕ Agregar barrio</button>
                             <span id="planComunas" class="rt-comunas"></span>
                         </div>
                         <p id="mapaRutaInfo" class="rt-info"></p>

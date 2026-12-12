@@ -105,24 +105,20 @@ export async function iniciarSesion(email, password) {
     return { usuario };
 }
 
-export async function registrarUsuario(nombre, email, password) {
+/* Registro sin contraseña: Supabase crea la cuenta y envía el correo de bienvenida
+   (plantillas "Confirm signup" y "Magic Link"). El botón del correo abre auth-callback.html,
+   que activa la cuenta y pide crear la contraseña. Si el correo ya tenía cuenta, el mismo
+   enlace le permite crear una contraseña nueva. */
+export async function registrarUsuario(nombre, email) {
     if (!supabaseClient) return { error: new Error('Sin conexión con Supabase.') };
     email = String(email || '').trim().toLowerCase();
-    if (!password || password.length < 8) return { error: new Error('La contraseña debe tener mínimo 8 caracteres.') };
-    const opciones = { data: { nombre } };
-    if (urlAuthLista()) opciones.emailRedirectTo = URL_WEB_AUTH;
-    const { data, error } = await supabaseClient.auth.signUp({ email, password, options: opciones });
+    nombre = String(nombre || '').trim();
+    if (!nombre) return { error: new Error('Escribe tu nombre.') };
+    const options = { shouldCreateUser: true, data: { nombre } };
+    if (urlAuthLista()) options.emailRedirectTo = URL_WEB_AUTH;
+    const { error } = await supabaseClient.auth.signInWithOtp({ email, options });
     if (error) return { error: new Error(mensajeAuth(error)) };
-
-    // Supabase no da error si el correo ya existe: devuelve un usuario sin identidades
-    if (data && data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        return { error: new Error(mensajeAuth('already registered')) };
-    }
-    // Con sesión inmediata (confirmación desactivada) se crea el perfil ya; si no, se crea al primer ingreso
-    if (data && data.session && data.user) {
-        try { await supabaseClient.from('usuarios_registrados').upsert({ id: data.user.id, email, nombre, edad: null, barrio: null }); } catch (e) { /* se reintenta al ingresar */ }
-    }
-    return { usuario: data?.user || null, requiereConfirmar: !(data && data.session) };
+    return { requiereConfirmar: true };
 }
 
 export async function recuperarPassword(email) {
@@ -135,10 +131,9 @@ export async function recuperarPassword(email) {
 // Reenvía el correo de activación de cuenta
 export async function reenviarActivacion(email) {
     if (!supabaseClient) return { error: new Error('Sin conexión con Supabase.') };
-    const { error } = await supabaseClient.auth.resend({
-        type: 'signup', email: String(email || '').trim().toLowerCase(),
-        options: urlAuthLista() ? { emailRedirectTo: URL_WEB_AUTH } : undefined
-    });
+    const options = { shouldCreateUser: false };
+    if (urlAuthLista()) options.emailRedirectTo = URL_WEB_AUTH;
+    const { error } = await supabaseClient.auth.signInWithOtp({ email: String(email || '').trim().toLowerCase(), options });
     return { error: error ? new Error(mensajeAuth(error)) : null };
 }
 
@@ -155,11 +150,28 @@ export async function guardarPerfilUsuario(usuario) {
     if (!supabaseClient || !usuario.id) return;
     try {
         const base = { id: usuario.id, email: usuario.email, nombre: usuario.nombre, edad: usuario.edad, barrio: usuario.barrio };
-        const { error: errMun } = await supabaseClient.from('usuarios_registrados').upsert({ ...base, municipio: usuario.municipio });
-        if (errMun) await supabaseClient.from('usuarios_registrados').upsert(base);
+        const discapacidad = 'discapacidad' in usuario
+            ? { discapacidad: usuario.discapacidad || null, tipos_discapacidad: usuario.tipos_discapacidad || null, autoriza_dato_sensible: !!usuario.autoriza_dato_sensible }
+            : {};
+        const { error: errMun } = await supabaseClient.from('usuarios_registrados').upsert({ ...base, municipio: usuario.municipio, ...discapacidad });
+        if (errMun) {
+            console.warn('Perfil completo no guardado, se reintenta con lo básico:', errMun.message);
+            await supabaseClient.from('usuarios_registrados').upsert(base);
+        }
     } catch (err) {
         console.error("Error al sincronizar datos de usuario en Supabase:", err);
     }
+}
+
+// Perfil guardado en Supabase (para llenar el formulario si se completó en otro celular)
+export async function leerPerfilUsuario() {
+    const id = datosUsuarioApp().id;
+    if (!supabaseClient || !id) return null;
+    try {
+        const { data } = await supabaseClient.from('usuarios_registrados')
+            .select('edad, barrio, municipio, discapacidad, tipos_discapacidad, autoriza_dato_sensible, nombre_responsable, correo_responsable, autorizacion_responsable_at').eq('id', id).maybeSingle();
+        return data || null;
+    } catch (e) { return null; }
 }
 
 /* ---------- Administrador (superadmin y dependencias) ---------- */

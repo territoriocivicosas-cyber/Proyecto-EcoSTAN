@@ -108,9 +108,9 @@ export function crearAnalitica(ctx) {
             ctx.db.from('rutas_novedades').select('*').gte('fecha', isoD(new Date(Date.now() - 120 * DAY))),
             necesita.premium && verRep ? ctx.db.from('chat_reportes').select('reporte_id,tabla_origen,created_at').eq('emisor', 'institucion') : Promise.resolve({ data: [] }),
             necesita.premium && verRep && (rol.superadmin || rol.dep === 'alcaldia') ? ctx.db.rpc('eco_bitacora_listar', { p_desde: d1 || null, p_hasta: d2 || null, p_municipio: mun, p_solo_borrados: true }) : Promise.resolve({ data: [] }),
-            ctx.db.from('barrios_geo').select('barrio,municipio,geojson,centro_lat,centro_lng,comuna,comuna_nombre')
+            ctx.db.from('barrios_geo').select('barrio,municipio,geojson,centro_lat,centro_lng,comuna,comuna_nombre').not('oculto', 'is', true)
         ]);
-        const barrios = (geoR.data || []).filter(b => b.geojson).map(b => {
+        const barrios = (geoR.data || []).filter(b => b.geojson && /Polygon/.test((b.geojson.geometry || b.geojson).type || '')).map(b => {
             const g = b.geojson.geometry || b.geojson, pts = (g.type === 'MultiPolygon' ? g.coordinates.flat(1) : g.coordinates).flat(1);
             const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
             return { ...b, _bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };

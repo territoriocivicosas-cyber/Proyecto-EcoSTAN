@@ -9,6 +9,10 @@ import { datosUsuarioApp } from '../../core/authService.js';
 import { estado, escaparHtml, mostrarToast, abrirEnlaceExterno, emitir, EVENTOS } from '../../core/utils.js';
 import { registrarCapaCerrable } from '../../core/navigation.js';
 import { registrarNovedadCampana, alertaAppActiva, dispararNotificacionMovil } from '../../core/notifications.js';
+import { ECOPUNTOS_ACTIVO, abrirEcoPuntosProximamente } from '../../core/proximamente.js';
+
+// Mientras los EcoPuntos estén en "Próximamente", lo que se gana en Educación Ambiental se muestra como hojas
+export const UNIDAD_ECO = ECOPUNTOS_ACTIVO ? 'EcoPuntos' : 'hojas';
 
 const CICLOGO_FUNCIONES = 'https://zzeakssbqfkaspbgkrsf.supabase.co/functions/v1/cupones-ecostan';
 const CICLOGO_ANON = '';   // PEGA AQUÍ la clave pública (sb_publishable_...) del proyecto CicloGo
@@ -28,8 +32,9 @@ export async function rpcEco(nombre, params) {
 
 export function ecoAvisar(mensaje, id, extra) {
     if (!alertaAppActiva('ecopuntos')) return;
-    registrarNovedadCampana({ id, tipo: 'ecopuntos', titulo: '⭐ EcoPuntos', mensaje, destino: 'inicio', ...(extra || {}) });
-    mostrarToast('⭐ ' + mensaje);
+    const ico = ECOPUNTOS_ACTIVO ? '⭐' : '🍃';
+    registrarNovedadCampana({ id, tipo: 'ecopuntos', titulo: ECOPUNTOS_ACTIVO ? '⭐ EcoPuntos' : '🍃 Tu árbol de aprendizaje', mensaje, destino: ECOPUNTOS_ACTIVO ? 'inicio' : 'educacion', ...(extra || {}) });
+    mostrarToast(ico + ' ' + mensaje);
 }
 
 export function lanzarConfeti() {
@@ -47,6 +52,13 @@ export function lanzarConfeti() {
 
 // El HTML de la billetera vive en rewards.html; aquí solo se actualizan sus datos
 export function pintarBilletera(resumen) {
+    const caja = document.getElementById('ecoBilletera');
+    if (!ECOPUNTOS_ACTIVO) {
+        if (caja) caja.innerHTML = `<strong>🎁 ECOPUNTOS <span class="rp-insignia">Próximamente</span></strong>
+            <p>Muy pronto reciclar con un reciclador verificado sumará EcoPuntos canjeables en comercios de tu barrio. Por ahora, sigue aprendiendo y haciendo crecer tu árbol.</p>
+            <div class="calificacion-botones"><button type="button" class="secundario" onclick="abrirEcoPuntosProximamente()">Saber más</button></div>`;
+        return;
+    }
     const saldo = document.getElementById('ecoSaldo');
     if (saldo) saldo.textContent = resumen.saldo;
     const historial = document.getElementById('ecoHistorial');
@@ -71,6 +83,7 @@ let canjeComercios = [];
 const panelCanje = () => document.getElementById('panelCanje');
 
 function canjearEnCicloGo() {
+    if (!ECOPUNTOS_ACTIVO) { abrirEcoPuntosProximamente(); return; }
     panelCanje()?.classList.add('abierto');
     cambiarPestanaCanje('comercios');
 }
@@ -240,14 +253,28 @@ export async function sincronizarEcopuntosNovedades() {
         const clave = 'ecoUltimoMov_' + email;
         const ultimo = Number(localStorage.getItem(clave) || 0);
         const maxId = movs.reduce((m, x) => Math.max(m, x.id), 0);
-        if (localStorage.getItem(clave) && alertaAppActiva('ecopuntos')) {
+        if (ECOPUNTOS_ACTIVO && localStorage.getItem(clave) && alertaAppActiva('ecopuntos')) {
             movs.filter(x => x.id > ultimo && !['trivia', 'modulo', 'qr'].includes(x.tipo)).sort((a, b) => a.id - b.id).forEach(x => {
                 const texto = x.puntos >= 0 ? `+${x.puntos} EcoPuntos: ${x.descripcion}` : `Canjeaste ${-x.puntos} EcoPuntos: ${x.descripcion}`;
                 dispararNotificacionMovil('⭐ EcoPuntos', texto, { id: 'eco-mov-' + x.id, tipo: 'ecopuntos' });
             });
         }
         localStorage.setItem(clave, String(maxId));
+        celebrarBienvenida(email, movs);
     } catch (e) { /* sin sesión: no pasa nada */ }
+}
+
+// Bono de bienvenida: la primera vez que el ciudadano entra con la cuenta activada se le celebra una sola vez
+function celebrarBienvenida(email, movs) {
+    const bono = movs.find(x => x.tipo === 'bienvenida' && x.puntos > 0);
+    const clave = 'ecoBienvenidaVista_' + email;
+    if (!bono || localStorage.getItem(clave)) return;
+    localStorage.setItem(clave, '1');
+    lanzarConfeti();
+    ecoAvisar(ECOPUNTOS_ACTIVO
+        ? `¡Bienvenido a EcoSTAN! Ganaste ${bono.puntos} EcoPuntos. Solicita tu primera recogida de reciclaje para seguir sumando.`
+        : `¡Bienvenido a EcoSTAN! Tus ${bono.puntos} EcoPuntos de bienvenida quedan guardados para cuando lancemos el programa. Mientras tanto, responde la trivia del día y haz crecer tu árbol.`, 'eco-bienvenida');
+    if (!alertaAppActiva('ecopuntos')) mostrarToast(`🎁 ¡Tienes ${bono.puntos} EcoPuntos de bienvenida guardados!`);
 }
 
 /* ---------- QR del carnet del reciclador (desde el chat) ---------- */

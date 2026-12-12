@@ -13,6 +13,11 @@ let ultimoAtrasEnRaiz = 0;
 
 const hooksSeccion = {};      // nombre de sección -> [funciones a ejecutar al entrar]
 const capasCerrables = [];    // paneles superpuestos (campana, QR, etc.) que "atrás" debe cerrar primero
+const seccionesBloqueadas = {}; // nombre de sección -> función que se ejecuta en lugar de abrirla (p. ej. "Próximamente")
+
+export function bloquearSeccion(nombre, alIntentarAbrir) {
+    seccionesBloqueadas[nombre] = alIntentarAbrir;
+}
 
 export function alEntrarEnSeccion(nombre, fn) {
     (hooksSeccion[nombre] = hooksSeccion[nombre] || []).push(fn);
@@ -96,6 +101,11 @@ export function mostrarSeccion(nombre, registrarHistorial = true) {
     if (menuLateralAbierto()) cerrarMenu();
 
     if (hayModalObligatorioAbierto()) return;
+
+    if (seccionesBloqueadas[nombre]) {
+        try { seccionesBloqueadas[nombre](); } catch (e) { registrarErrorApp('bloqueo:' + nombre, e); }
+        return;
+    }
 
     document.querySelectorAll(".seccion").forEach(seccion => seccion.classList.remove("activa"));
     const seccionSeleccionada = document.getElementById(nombre);
@@ -246,7 +256,8 @@ function cambiarTitulo(nombre) {
         "reporte-residuos-abandonados": "Reportar problemas de la ciudad",
         "reporte-violencia-animal": "Violencia Animal",
         "reporte-reciclaje-ciclogo": "Entregar a Recicladores",
-        "reporte-ciudadania-activa": "Ciudadanía Activa"
+        "reporte-ciudadania-activa": "Ciudadanía Activa",
+        "mis-propuestas-ca": "Mis propuestas"
     };
 
     if (titulo) {

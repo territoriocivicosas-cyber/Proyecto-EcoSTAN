@@ -1,0 +1,98 @@
+/* ==========================================
+   modules/ciudadania/ciudadania.css
+   Formulario por pasos de Ciudadanía Activa.
+   Variables (--primario, --borde...) en estilos.css
+========================================== */
+#reporte-ciudadania-activa [hidden] { display: none !important; }
+
+.ca-progreso { display: flex; gap: 6px; margin: 0 0 14px; }
+.ca-progreso span { flex: 1; height: 6px; border-radius: 3px; background: var(--borde); }
+.ca-progreso span.activo { background: var(--primario); }
+
+.ca-paso { display: none; background: #fff; padding: 18px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+.ca-paso.activo { display: block; }
+
+.ca-titulo { color: var(--primario); font-size: 1.05rem; margin: 0 0 12px; }
+.ca-label { display: block; margin: 14px 0 6px; font-weight: bold; color: var(--primario); }
+.ca-input { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--borde); font-size: 1rem; background: #fff; box-sizing: border-box; }
+.ca-ayuda { font-size: 0.85rem; color: var(--texto-secundario); margin: 10px 0; line-height: 1.4; }
+.ca-contador { font-size: 0.8rem; color: var(--texto-secundario); text-align: right; margin: 4px 0 0; }
+.ca-aviso { background: #fff8e1; border: 1px solid #ffe082; color: #6d4c00; padding: 10px 12px; border-radius: 8px; font-size: 0.9rem; }
+
+.ca-categorias { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ca-cat { background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 14px 10px; min-height: 96px;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+          font-size: 0.95rem; font-weight: 600; color: var(--texto-principal); cursor: pointer; text-align: center; }
+.ca-cat .ca-cat-icono { font-size: 1.8rem; }
+.ca-cat:active, .ca-cat:focus { border-color: var(--primario); outline: none; background: #f1f8e9; }
+
+.ca-opcion, .ca-check { display: flex; align-items: flex-start; gap: 10px; padding: 12px; margin-bottom: 8px;
+                        border: 1px solid var(--borde); border-radius: 10px; cursor: pointer; line-height: 1.35; }
+.ca-opcion input, .ca-check input { margin-top: 3px; width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--primario); }
+.ca-opcion:has(input:checked) { border-color: var(--primario); background: #f1f8e9; }
+.ca-check { font-size: 0.88rem; }
+
+.ca-pregunta { margin-bottom: 14px; }
+.ca-pregunta > p { font-weight: bold; color: var(--primario); margin: 0 0 8px; }
+.ca-pregunta .ca-nota { font-weight: normal; color: var(--texto-secundario); font-size: 0.8rem; }
+.ca-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ca-chip { position: relative; }
+.ca-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.ca-chip span { display: inline-block; padding: 9px 13px; border: 1px solid var(--borde); border-radius: 20px;
+                font-size: 0.9rem; background: #fff; cursor: pointer; }
+.ca-chip input:checked + span { background: var(--primario); color: #fff; border-color: var(--primario); }
+.ca-chip input:focus-visible + span { outline: 2px solid var(--primario); outline-offset: 2px; }
+
+.ca-resumen { background: var(--fondo-app); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.92rem; }
+.ca-resumen dt { font-weight: bold; color: var(--primario); margin-top: 8px; }
+.ca-resumen dt:first-child { margin-top: 0; }
+.ca-resumen dd { margin: 2px 0 0; color: var(--texto-principal); white-space: pre-wrap; }
+
+.ca-botones { display: flex; gap: 10px; margin-top: 16px; }
+.ca-botones button { flex: 1; padding: 12px; font-size: 0.95rem; }
+.ca-botones .primary-btn[disabled] { opacity: 0.6; cursor: wait; }
+
+.ca-exito { text-align: center; }
+.ca-exito-icono { font-size: 3rem; }
+.ca-exito h3 { color: var(--primario); margin: 6px 0 10px; }
+.ca-exito p { color: var(--texto-secundario); line-height: 1.45; font-size: 0.92rem; }
+.ca-linea { list-style: none; padding: 0; margin: 16px 0; text-align: left; }
+.ca-linea li { padding: 6px 0 6px 28px; position: relative; color: var(--texto-secundario); }
+.ca-linea li::before { content: '○'; position: absolute; left: 6px; }
+.ca-linea li.hecho { color: var(--primario); font-weight: bold; }
+.ca-linea li.hecho::before { content: '●'; }
+
+/* Resumen generado por IA */
+.ca-analisis { border: 1px solid var(--borde); border-left: 4px solid var(--primario); border-radius: 10px;
+               padding: 12px 14px; margin-bottom: 14px; font-size: 0.92rem; line-height: 1.45; background: #fff; }
+.ca-analisis p { margin: 0 0 8px; }
+.ca-analisis p:last-child { margin-bottom: 0; }
+.ca-analisis.cargando { border-left-color: #9e9e9e; color: var(--texto-secundario); }
+.ca-analisis.sin-ia { border-left-color: #bdbdbd; color: var(--texto-secundario); font-size: 0.86rem; }
+.ca-analisis-titulo { font-weight: bold; color: var(--primario); }
+.ca-analisis-meta { font-size: 0.8rem; color: var(--texto-secundario); }
+.ca-nota-ia { background: #f1f8e9; padding: 8px 10px; border-radius: 8px; }
+.ca-alerta { background: #ffebee; border: 1px solid #ef9a9a; color: #b71c1c; padding: 8px 10px; border-radius: 8px; }
+.ca-alerta.suave { background: #fff8e1; border-color: #ffe082; color: #6d4c00; }
+
+/* Mis propuestas */
+.ca-btn-mis { width: 100%; margin-top: 14px; padding: 12px; font-size: 0.95rem; }
+.ca-mi { background: #fff; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); padding: 14px 16px; margin-bottom: 12px; }
+.ca-mi-cab { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.ca-mi-cab h4 { margin: 0; color: var(--primario); font-size: 1rem; }
+.ca-mi-cab small, .ca-mi-meta { color: var(--texto-secundario); font-size: 0.82rem; }
+.ca-mi-resumen { margin: 8px 0; font-size: 0.92rem; line-height: 1.4; }
+.ca-estado { font-size: 0.75rem; font-weight: bold; padding: 4px 9px; border-radius: 12px; background: #eceff1; color: #37474f; white-space: nowrap; }
+.ca-estado.radicada { background: #e8f5e9; color: #1b5e20; }
+.ca-estado.respondida { background: #ede7f6; color: #4527a0; }
+.ca-estado.cerrada { background: #37474f; color: #fff; }
+.ca-estado.descartada { background: #ffebee; color: #b71c1c; }
+.ca-estado.en_revision { background: #e3f2fd; color: #0d47a1; }
+.ca-pasos { list-style: none; padding: 0; margin: 10px 0 0; border-top: 1px solid var(--borde); }
+.ca-pasos li { padding: 8px 0 8px 26px; position: relative; font-size: 0.88rem; color: var(--texto-secundario); border-bottom: 1px dashed #eee; }
+.ca-pasos li::before { content: '○'; position: absolute; left: 4px; top: 8px; }
+.ca-pasos li.hecho { color: var(--texto-principal); }
+.ca-pasos li.hecho::before { content: '●'; color: var(--primario); }
+.ca-pasos li strong { color: var(--primario); }
+.ca-respuesta { background: var(--fondo-app); border-radius: 8px; padding: 10px 12px; margin-top: 6px; color: var(--texto-principal); line-height: 1.4; }
+.ca-respuesta a { color: var(--primario); font-weight: bold; }

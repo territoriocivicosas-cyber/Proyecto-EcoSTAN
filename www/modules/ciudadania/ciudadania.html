@@ -1,0 +1,129 @@
+<!-- ==========================================
+     modules/ciudadania/ciudadania.html
+     Ciudadanía Activa: propuesta en 4 pasos (categoría, lugar, preguntas, revisión y envío)
+     Se guarda en la tabla "propuestas" de Supabase.
+========================================== -->
+<section id="reporte-ciudadania-activa" class="seccion" data-slot-destino="secciones">
+    <div class="section-title">
+        <div>
+            <h2>Ciudadanía Activa</h2>
+            <p>Propuestas y participación comunitaria.</p>
+        </div>
+        <button class="secondary-btn" onclick="caVolver()">← Volver</button>
+    </div>
+
+    <div class="ca-progreso" id="caProgreso" aria-hidden="true">
+        <span class="activo"></span><span></span><span></span><span></span>
+    </div>
+
+    <!-- PASO 1: CATEGORÍA -->
+    <div class="ca-paso activo" id="caPaso1">
+        <h3 class="ca-titulo">¿Qué tipo de propuesta quieres hacer?</h3>
+        <div class="ca-categorias" id="caCategorias">
+            <p class="ca-ayuda">Cargando opciones...</p>
+        </div>
+        <button type="button" class="secondary-btn ca-btn-mis" onclick="mostrarSeccion('mis-propuestas-ca', true)">📋 Ver mis propuestas y respuestas</button>
+    </div>
+
+    <!-- PASO 2: LUGAR -->
+    <div class="ca-paso" id="caPaso2">
+        <h3 class="ca-titulo">¿Tu propuesta es para tu barrio?</h3>
+
+        <label class="ca-opcion" id="caOpcionMiBarrio">
+            <input type="radio" name="caLugar" value="mio" checked>
+            <span>📍 Sí, para <strong id="caMiBarrioTexto">mi barrio</strong></span>
+        </label>
+        <label class="ca-opcion">
+            <input type="radio" name="caLugar" value="otro">
+            <span>🗺️ No, es para otro lugar</span>
+        </label>
+
+        <p class="ca-aviso" id="caAvisoPerfil" hidden></p>
+
+        <div id="caOtroLugar" hidden>
+            <label class="ca-label" for="caMunicipio">Municipio:</label>
+            <select id="caMunicipio" class="ca-input"></select>
+
+            <label class="ca-label" for="caBarrio">Barrio, vereda o sector:</label>
+            <input id="caBarrio" class="ca-input" list="caListaBarrios" autocomplete="off"
+                   placeholder="Escribe y elige de la lista">
+            <datalist id="caListaBarrios"></datalist>
+        </div>
+
+        <div class="ca-botones">
+            <button type="button" class="secondary-btn" onclick="caIrPaso(1)">← Atrás</button>
+            <button type="button" class="primary-btn" onclick="caConfirmarLugar()">Continuar</button>
+        </div>
+    </div>
+
+    <!-- PASO 3: PREGUNTAS + TEXTO ABIERTO -->
+    <div class="ca-paso" id="caPaso3">
+        <h3 class="ca-titulo" id="caTituloCategoria">Cuéntanos más</h3>
+        <div id="caPreguntas"></div>
+
+        <label class="ca-label" for="caTexto">Cuéntanos tu propuesta con tus palabras:</label>
+        <textarea id="caTexto" class="ca-input" rows="5" maxlength="600"
+                  placeholder="Ej: La vía de la calle 5 tiene huecos grandes y cuando llueve no se puede pasar..."></textarea>
+        <p class="ca-contador"><span id="caContador">0</span>/600 · Puedes dictar con el micrófono de tu teclado 🎤</p>
+
+        <div class="ca-botones">
+            <button type="button" class="secondary-btn" onclick="caIrPaso(2)">← Atrás</button>
+            <button type="button" class="primary-btn" onclick="caIrRevision()">Revisar propuesta</button>
+        </div>
+    </div>
+
+    <!-- PASO 4: REVISIÓN Y CONFIRMACIÓN -->
+    <div class="ca-paso" id="caPaso4">
+        <h3 class="ca-titulo">Revisa tu propuesta</h3>
+        <div class="ca-analisis" id="caAnalisis" hidden></div>
+        <div class="ca-resumen" id="caResumen"></div>
+
+        <label class="ca-check">
+            <input type="checkbox" id="caAutorizaDatos">
+            <span>Autorizo el tratamiento de mis datos personales según la Ley 1581 de 2012 y la política de privacidad de EcoSTAN.</span>
+        </label>
+        <label class="ca-check">
+            <input type="checkbox" id="caAutorizaRadicar">
+            <span>Autorizo a EcoSTAN – Territorio Cívico S.A.S. a radicar esta propuesta en mi nombre ante la entidad correspondiente.</span>
+        </label>
+
+        <p class="ca-ayuda">Este es un canal de propuestas ciudadanas. Si necesitas presentar un derecho de petición formal, hazlo por el canal oficial de PQRSD de tu alcaldía.</p>
+
+        <h3 class="ca-titulo">¿Quieres enviar esta propuesta?</h3>
+        <div class="ca-botones">
+            <button type="button" class="secondary-btn" onclick="caDescartar()">No, descartar</button>
+            <button type="button" class="primary-btn" id="caBtnEnviar" onclick="caEnviar()">Sí, enviar</button>
+        </div>
+    </div>
+
+    <!-- PASO 5: ENVIADA -->
+    <div class="ca-paso" id="caPaso5">
+        <div class="ca-exito">
+            <div class="ca-exito-icono">✅</div>
+            <h3>¡Tu propuesta fue recibida!</h3>
+            <p>El equipo de EcoSTAN la revisará y, si cumple los requisitos, la radicará ante la entidad responsable. Te avisaremos cuando tenga número de radicado y cuando llegue la respuesta.</p>
+            <ol class="ca-linea">
+                <li class="hecho">Recibida</li>
+                <li>En revisión EcoSTAN</li>
+                <li>Radicada</li>
+                <li>Respondida</li>
+            </ol>
+            <div class="ca-botones">
+                <button type="button" class="secondary-btn" onclick="mostrarSeccion('mis-propuestas-ca', true)">📋 Mis propuestas</button>
+                <button type="button" class="primary-btn" onclick="mostrarSeccion('inicio', true)">Volver al inicio</button>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- MIS PROPUESTAS: estado, radicado, plazo y respuesta de la entidad -->
+<section id="mis-propuestas-ca" class="seccion" data-slot-destino="secciones">
+    <div class="section-title">
+        <div>
+            <h2>Mis propuestas</h2>
+            <p>Sigue el estado, el radicado y la respuesta de cada propuesta.</p>
+        </div>
+        <button class="secondary-btn" onclick="mostrarSeccion('reporte-ciudadania-activa', true)">← Volver</button>
+    </div>
+    <div id="caMisPropuestas"><p class="ca-ayuda">Cargando...</p></div>
+</section>

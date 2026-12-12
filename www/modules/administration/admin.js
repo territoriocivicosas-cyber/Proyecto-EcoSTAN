@@ -9,9 +9,11 @@ import { supabaseClient, crearClienteSinSesion } from '../../core/supabaseClient
 import { RUTAS, datosAdminApp, guardarDependenciaAdmin, cerrarSesionGlobal } from '../../core/authService.js';
 import { crearAnalitica } from './analitica.js';
 import { crearTerritorios } from './territorios.js';
+import { crearCiudadaniaAdmin } from './ciudadania-admin.js';
 import { escaparHtml as escaparHTML, normalizarTexto as normTxt, fechaLocalISO as hoyLocal, alDOMListo } from '../../core/utils.js';
 
 let dependenciaUsuario = datosAdminApp().dependencia;
+const ciudadaniaAdmin = crearCiudadaniaAdmin();
 let datosOriginales = [];
 let datosFiltrados = [];
 let reporteActivoChat = null;
@@ -256,6 +258,9 @@ async function cargarDatosBandeja() {
     const panelInicio = document.getElementById('panelInicio');
     const panelOperacion = document.getElementById('panelOperacion');
     const esOperacion = String(tabla).startsWith('operacion_');
+    const esPropuestas = tabla === 'propuestas_ciudadania';
+    const panelPropuestas = document.getElementById('panelPropuestasCA');
+    if (panelPropuestas) panelPropuestas.style.display = esPropuestas ? 'block' : 'none';
     if (panelOperacion) panelOperacion.style.display = esOperacion ? 'block' : 'none';
     if (panelInicio) panelInicio.style.display = (tabla === 'inicio_resumen') ? 'block' : 'none';
     if (panelSuper) panelSuper.style.display = (tabla === 'superadmin_panel') ? 'block' : 'none';
@@ -263,7 +268,7 @@ async function cargarDatosBandeja() {
     if (panelAnalitica) panelAnalitica.style.display = (tabla === 'analitica_kpi') ? 'block' : 'none';
     if (panelPremium) panelPremium.style.display = (tabla === 'plan_premium') ? 'block' : 'none';
 
-    if (tabla === 'gestion_rutas' || tabla === 'analitica_kpi' || tabla === 'plan_premium' || tabla === 'superadmin_panel' || tabla === 'inicio_resumen' || esOperacion) {
+    if (tabla === 'gestion_rutas' || tabla === 'analitica_kpi' || tabla === 'plan_premium' || tabla === 'superadmin_panel' || tabla === 'inicio_resumen' || esOperacion || esPropuestas) {
         panelBanners.style.display = 'none';
         if (cardTotal) cardTotal.style.display = 'none';
         if (tablaContainer) tablaContainer.style.display = 'none';
@@ -272,6 +277,7 @@ async function cargarDatosBandeja() {
         else if (tabla === 'superadmin_panel') { cargarSuperadmin(); mostrarSeccionSuper(seccionSuper); }
         else if (tabla === 'inicio_resumen') cargarResumen();
         else if (esOperacion) cargarOperacion(tabla);
+        else if (esPropuestas) ciudadaniaAdmin.cargar();
         else if (tabla === 'plan_premium') cargarPremium();
         else cargarAnalitica();
         return;
@@ -1044,13 +1050,13 @@ async function exportarBitacora() {
 /* ==========================================
    SUPERADMIN, PERMISOS POR DEPENDENCIA, PLAN PREMIUM Y MAPA DE CALOR
 ========================================== */
-const BANDEJAS_CONFIG = { reportes_abandonados: 'Problemas de la ciudad', reportes_violencia_animal: 'Violencia animal', reportes_ciudadania: 'Ciudadanía activa', usuarios_registrados: 'Usuarios registrados', usuarios_bloqueados: 'Usuarios bloqueados', gestion_banners: 'Banners', gestion_rutas: 'Rutas y logística', operacion_recicladores: 'Recicladores (CicloGo)', operacion_pesajes: 'Báscula y pesajes (CicloGo)', operacion_ecas: 'Empresas ECA (CicloGo)', analitica_kpi: 'Analítica ejecutiva' };
+const BANDEJAS_CONFIG = { reportes_abandonados: 'Problemas de la ciudad', reportes_violencia_animal: 'Violencia animal', reportes_ciudadania: 'Ciudadanía activa (formulario anterior)', propuestas_ciudadania: 'Propuestas ciudadanas (radicados y respuestas)', usuarios_registrados: 'Usuarios registrados', usuarios_bloqueados: 'Usuarios bloqueados', gestion_banners: 'Banners', gestion_rutas: 'Rutas y logística', operacion_recicladores: 'Recicladores (CicloGo)', operacion_pesajes: 'Báscula y pesajes (CicloGo)', operacion_ecas: 'Empresas ECA (CicloGo)', operacion_puntos: 'Puntos de entrega (plan B reciclaje)', operacion_interesados: 'Quiero participar (recicladores, próximamente)', analitica_kpi: 'Analítica ejecutiva' };
 const SUPERADMIN_EMAILS = ['superadmin@territoriocivico.com']; // solo muestra el menú; la seguridad real la dan las políticas RLS
 // Permisos por defecto: se usan mientras el superadmin no haya guardado una configuración propia
 const DEFECTO_BANDEJAS = {
-    alcaldia: Object.keys(BANDEJAS_CONFIG),
-    aseo: ['gestion_rutas', 'operacion_pesajes'],
-    recicladores: ['operacion_recicladores', 'operacion_pesajes'],
+    alcaldia: Object.keys(BANDEJAS_CONFIG).filter(b => b !== 'propuestas_ciudadania'),   // las propuestas las gestiona el equipo EcoSTAN
+    aseo: ['gestion_rutas', 'operacion_pesajes', 'operacion_puntos'],
+    recicladores: ['operacion_recicladores', 'operacion_pesajes', 'operacion_puntos', 'operacion_interesados'],
     publicidad: ['gestion_banners'],
     marketing: ['gestion_banners']
 };
@@ -1505,12 +1511,16 @@ const MENU_AREAS = [
     { area: 'Atención ciudadana', items: [
         { v: 'reportes_abandonados', ico: '🗑️', t: 'Problemas de la ciudad' },
         { v: 'reportes_violencia_animal', ico: '🐾', t: 'Violencia animal' },
-        { v: 'reportes_ciudadania', ico: '💡', t: 'Ciudadanía activa' }] },
+        { v: 'propuestas_ciudadania', ico: '🗳️', t: 'Propuestas ciudadanas' },
+        { v: 'reportes_ciudadania', ico: '💡', t: 'Ciudadanía activa (anterior)' }] },
     { area: 'Logística y operación', items: [{ v: 'gestion_rutas', ico: '🚛', t: 'Rutas de recolección' }] },
     { area: 'Operación de recicladores', items: [
         { v: 'operacion_recicladores', ico: '🚚', t: 'Recicladores' },
         { v: 'operacion_pesajes', ico: '⚖️', t: 'Báscula y pesajes' },
-        { v: 'operacion_ecas', ico: '🏢', t: 'Empresas ECA' }] },
+        { v: 'operacion_ecas', ico: '🏢', t: 'Empresas ECA' },
+        { v: 'operacion_puntos', ico: '📍', t: 'Puntos de entrega' },
+        { v: 'operacion_interesados', ico: '🙋', t: 'Quiero participar' },
+        { v: 'operacion_politica', ico: '⭐', t: 'Política de EcoPuntos' }] },
     { area: 'Comunicación', items: [{ v: 'gestion_banners', ico: '📢', t: 'Banners y publicidad' }] },
     { area: 'Analítica', items: [
         { v: 'analitica_kpi', ico: '📈', t: 'Analítica' },
@@ -1623,6 +1633,9 @@ async function cargarContadores() {
                    proc: lista.filter(x => est(x) === 'en_proceso').length, res: lista.filter(x => est(x) === 'resuelto').length };
         lista.slice(0, 8).forEach(x => filas.push({ ...x, _tabla: t }));
     }));
+    if (disp.has('propuestas_ciudadania')) {
+        try { out.propuestas_ciudadania = { pend: await ciudadaniaAdmin.contarPendientes() }; } catch (e) { /* sin permiso o sin tablas */ }
+    }
     contadores = out;
     ultimosReportes = filas.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 8);
     return out;
@@ -1736,24 +1749,27 @@ function iniciarMapaRutas() {
 async function cargarBarriosMapa() {
     const mun = document.getElementById('mapaRutaMun').value;
     capaBarrios.clearLayers(); capasPorBarrio = {};
-    const { data, error } = await supabaseClient.from('barrios_geo').select('barrio,municipio,geojson,centro_lat,centro_lng,comuna,comuna_nombre,fuente').eq('municipio', mun).order('barrio');
-    if (error) { infoMapaRuta('Error: ' + error.message + ' (¿ejecutaste el SQL 23?)', true); return; }
+    const { data, error } = await supabaseClient.from('barrios_geo').select('id,barrio,municipio,geojson,centro_lat,centro_lng,comuna,comuna_nombre,fuente')
+        .eq('municipio', mun).not('oculto', 'is', true).order('barrio');
+    if (error) { infoMapaRuta('Error: ' + error.message + ' (¿ejecutaste el SQL de barrios ocultos?)', true); return; }
     barriosGeo = data || [];
-    const oficiales = barriosGeo.filter(b => b.comuna != null);
-    if (oficiales.length) barriosGeo = oficiales;          // si hay división oficial, se usa solo esa
-    if (!barriosGeo.length) { infoMapaRuta(`Aún no hay límites de barrios de ${mun}. Pulsa "Cargar límites de barrios" (se hace una sola vez).`); pintarComunas(); return; }
+    if (!barriosGeo.length) { infoMapaRuta(`Aún no hay barrios de ${mun}. Pulsa "Cargar límites de barrios" (se hace una sola vez).`); pintarComunas(); return; }
     barriosGeo.forEach(b => {
-        const capa = L.geoJSON(b.geojson, { style: () => estiloBarrio(b) });
-        capa.bindTooltip(b.barrio + (b.comuna ? ` · Comuna ${b.comuna}` : ''), { sticky: true });
-        if (b.comuna) capa.bindTooltip(b.barrio, { permanent: true, direction: 'center', className: 'rt-lbl' });
+        const capa = L.geoJSON(b.geojson, {
+            style: () => estiloBarrio(b),
+            pointToLayer: (f, ll) => L.circleMarker(ll, { radius: 9, ...estiloBarrio(b) })   // barrios que solo tienen un punto
+        });
+        capa.bindTooltip(b.barrio, { permanent: true, direction: 'center', className: 'rt-lbl' });
         capa.on('click', () => alternarBarrioPlan(b));
+        capa.on('contextmenu', (e) => { if (e.originalEvent) e.originalEvent.preventDefault(); ocultarBarrioMapa(b); });
         capa.on('mouseover', () => capa.setStyle({ weight: 3.5, fillOpacity: 0.4 }));
         capa.on('mouseout', () => capa.setStyle(estiloBarrio(b)));
         capa.addTo(capaBarrios);
         capasPorBarrio[normNombre(b.barrio)] = capa;
     });
     try { mapaRutas.fitBounds(capaBarrios.getBounds(), { padding: [20, 20] }); } catch (e) {}
-    infoMapaRuta(`${barriosGeo.length} barrios en ${mun}${oficiales.length ? ' (división oficial por comunas)' : ''}. Toca un barrio para agregarlo o quitarlo de la ruta.`);
+    const conComuna = barriosGeo.some(b => b.comuna != null);
+    infoMapaRuta(`${barriosGeo.length} barrios en ${mun}${conComuna ? ' (agrupados por comuna)' : ''}. Toca un barrio para agregarlo a la ruta · clic derecho para ocultarlo · "➕ Agregar barrio" si falta alguno.`);
     pintarComunas(); filtrarBuscadorBarrios();
 }
 
@@ -1897,51 +1913,111 @@ function dibujarRecorrido() {
     try { mapaRutas.fitBounds(capaRecorrido.getBounds(), { padding: [30, 30] }); } catch (e) {}
 }
 
-// Descarga los límites de barrios del municipio desde OpenStreetMap y los guarda (una sola vez)
-async function cargarLimitesOficiales() {
-    infoMapaRuta('Cargando la división oficial (comunas y barrios) de Floridablanca...');
+/* ---------- Barrios del mapa ----------
+   Los barrios vienen de OpenStreetMap (nombres reales que usa la gente). En Floridablanca, el plano de
+   Planeación (data/floridablanca_barrios.json) ya no se usa como lista de barrios: solo sirve para saber
+   a qué comuna pertenece cada barrio. Los barrios que falten se agregan a mano tocando el mapa. */
+let comunasFlorida = null;
+async function cargarComunasFloridablanca() {
+    if (comunasFlorida) return comunasFlorida;
     try {
-        const r = await fetch('data/floridablanca_barrios.json?v=1');
-        if (!r.ok) throw new Error('No se encontró data/floridablanca_barrios.json (copia la carpeta "data" junto a admin.html)');
-        const fc = await r.json();
-        const filas = fc.features.map(f => ({ municipio: 'Floridablanca', barrio: f.properties.barrio, geojson: f, centro_lat: f.properties.centro_lat, centro_lng: f.properties.centro_lng,
-            comuna: f.properties.comuna, comuna_nombre: f.properties.comuna_nombre, fuente: 'Secretaría de Planeación de Floridablanca – plano 2 (2016)', osm_id: null }));
-        const del = await supabaseClient.from('barrios_geo').delete().eq('municipio', 'Floridablanca').is('comuna', null);
-        if (del.error) throw del.error;
-        const { error } = await supabaseClient.from('barrios_geo').upsert(filas, { onConflict: 'municipio,barrio' });
-        if (error) throw error;
-        await cargarBarriosMapa();
-        infoMapaRuta(`✅ ${filas.length} barrios oficiales cargados en 8 comunas (digitalizados del plano de Planeación, 2016).`);
-    } catch (err) { infoMapaRuta('No se pudo cargar la división oficial: ' + err.message + ' (¿ejecutaste el SQL 29?)', true); }
+        const r = await fetch('data/floridablanca_barrios.json?v=2');
+        comunasFlorida = r.ok ? (await r.json()).features : [];
+    } catch (e) { comunasFlorida = []; }
+    return comunasFlorida;
+}
+
+function puntoEnPoligono(lng, lat, anillo) {
+    let dentro = false;
+    for (let i = 0, j = anillo.length - 1; i < anillo.length; j = i++) {
+        const [xi, yi] = anillo[i], [xj, yj] = anillo[j];
+        if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) dentro = !dentro;
+    }
+    return dentro;
+}
+
+// Comuna de un punto de Floridablanca según el plano de Planeación (el sector más cercano si cae en un borde)
+async function comunaDePunto(municipio, lat, lng) {
+    if (municipio !== 'Floridablanca' || lat == null || lng == null) return { comuna: null, comuna_nombre: null };
+    const secs = await cargarComunasFloridablanca();
+    let mejor = null, dMin = Infinity;
+    for (const f of secs) {
+        const g = f.geometry || {}, polis = g.type === 'MultiPolygon' ? g.coordinates : (g.type === 'Polygon' ? [g.coordinates] : []);
+        if (polis.some(p => puntoEnPoligono(lng, lat, p[0]))) { mejor = f; dMin = 0; break; }
+        const d = Math.hypot((f.properties.centro_lat || 0) - lat, (f.properties.centro_lng || 0) - lng);
+        if (d < dMin) { dMin = d; mejor = f; }
+    }
+    if (!mejor || dMin > 0.02) return { comuna: null, comuna_nombre: null };   // ~2 km: fuera del casco urbano
+    return { comuna: mejor.properties.comuna, comuna_nombre: mejor.properties.comuna_nombre };
 }
 
 async function descargarLimitesOSM() {
     const mun = document.getElementById('mapaRutaMun').value;
-    if (mun === 'Floridablanca') return cargarLimitesOficiales();
     if (!window.osmtogeojson) { infoMapaRuta('No se pudo cargar el conversor de mapas (osmtogeojson).', true); return; }
     infoMapaRuta(`Descargando barrios de ${mun} desde OpenStreetMap (puede tardar hasta un minuto)...`);
     const q = `[out:json][timeout:90];area["name"="${mun}"]["boundary"="administrative"]->.m;
-(relation(area.m)["boundary"="administrative"]["admin_level"~"^(9|10)$"];relation(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];way(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];);out geom;`;
+(relation(area.m)["boundary"="administrative"]["admin_level"~"^(9|10)$"];relation(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];way(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];node(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];);out geom;`;
     try {
         const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
         if (!r.ok) throw new Error('Overpass respondió ' + r.status);
         const fc = window.osmtogeojson(await r.json());
+        // Primero los polígonos: si un barrio está como área y como punto, se queda el área
+        fc.features.sort((a, b) => (/Polygon/.test(b.geometry?.type || '') ? 1 : 0) - (/Polygon/.test(a.geometry?.type || '') ? 1 : 0));
         const vistos = new Set(), filas = [];
-        fc.features.forEach(f => {
+        for (const f of fc.features) {
             const nombre = f.properties && (f.properties.name || (f.properties.tags && f.properties.tags.name));
-            if (!nombre || !f.geometry || !/Polygon/.test(f.geometry.type)) return;
+            if (!nombre || !f.geometry || !/Polygon|Point/.test(f.geometry.type)) continue;
             const k = normNombre(nombre);
-            if (vistos.has(k)) return;
+            if (vistos.has(k)) continue;
             vistos.add(k);
-            const b = L.geoJSON(f).getBounds(), c = b.getCenter();
-            filas.push({ municipio: mun, barrio: nombre, osm_id: String(f.id || ''), geojson: f, centro_lat: c.lat, centro_lng: c.lng });
-        });
-        if (!filas.length) { infoMapaRuta(`OpenStreetMap no tiene límites de barrios para ${mun}.`, true); return; }
+            const c = L.geoJSON(f).getBounds().getCenter();
+            const com = await comunaDePunto(mun, c.lat, c.lng);
+            filas.push({ municipio: mun, barrio: nombre, osm_id: String(f.id || ''), geojson: f, centro_lat: c.lat, centro_lng: c.lng,
+                comuna: com.comuna, comuna_nombre: com.comuna_nombre, fuente: 'OpenStreetMap', oculto: false });
+        }
+        if (!filas.length) { infoMapaRuta(`OpenStreetMap no tiene barrios para ${mun}. Agrégalos con "➕ Agregar barrio".`, true); return; }
         const { error } = await supabaseClient.from('barrios_geo').upsert(filas, { onConflict: 'municipio,barrio' });
         if (error) throw error;
+        // El plano de Planeación (sectores con nombres que no corresponden) queda oculto; no se borra porque puede tener propuestas asociadas
+        if (mun === 'Floridablanca') {
+            const nombres = new Set(filas.map(f => normNombre(f.barrio)));
+            const { data: viejos } = await supabaseClient.from('barrios_geo').select('id,barrio').eq('municipio', mun).ilike('fuente', 'Secretar%');
+            const ocultar = (viejos || []).filter(v => !nombres.has(normNombre(v.barrio))).map(v => v.id);
+            if (ocultar.length) await supabaseClient.from('barrios_geo').update({ oculto: true }).in('id', ocultar);
+        }
         await cargarBarriosMapa();
-        infoMapaRuta(`${filas.length} barrios guardados para ${mun}.`);
-    } catch (err) { infoMapaRuta('No se pudieron descargar los límites: ' + err.message, true); }
+        infoMapaRuta(`✅ ${filas.length} barrios de ${mun} cargados desde OpenStreetMap. Si falta alguno, usa "➕ Agregar barrio".`);
+    } catch (err) { infoMapaRuta('No se pudieron descargar los barrios: ' + err.message, true); }
+}
+
+// Agregar a mano un barrio que no está en el mapa: se escribe el nombre y se toca el punto donde queda
+function agregarBarrioManual() {
+    const mun = document.getElementById('mapaRutaMun').value;
+    const nombre = (prompt(`Nombre del barrio que falta en ${mun} (como lo conoce la gente):`) || '').trim();
+    if (!nombre) return;
+    if (barriosGeo.some(b => normNombre(b.barrio) === normNombre(nombre))) { infoMapaRuta(`"${nombre}" ya está en el mapa.`, true); return; }
+    infoMapaRuta(`📍 Ahora toca en el mapa el centro del barrio "${nombre}".`);
+    document.getElementById('mapaRutas').style.cursor = 'crosshair';
+    mapaRutas.once('click', async (e) => {
+        document.getElementById('mapaRutas').style.cursor = '';
+        const { lat, lng } = e.latlng;
+        const com = await comunaDePunto(mun, lat, lng);
+        const fila = { municipio: mun, barrio: nombre, osm_id: null, centro_lat: lat, centro_lng: lng, comuna: com.comuna, comuna_nombre: com.comuna_nombre,
+            fuente: 'Agregado manualmente', oculto: false,
+            geojson: { type: 'Feature', properties: { name: nombre }, geometry: { type: 'Point', coordinates: [lng, lat] } } };
+        const { error } = await supabaseClient.from('barrios_geo').upsert([fila], { onConflict: 'municipio,barrio' });
+        if (error) { infoMapaRuta('No se pudo agregar: ' + error.message, true); return; }
+        await cargarBarriosMapa();
+        infoMapaRuta(`✅ Barrio "${nombre}" agregado${com.comuna ? ` (comuna ${com.comuna})` : ''}.`);
+    });
+}
+
+// Clic derecho sobre un barrio: se oculta (no se borra, por si tiene rutas o propuestas asociadas)
+async function ocultarBarrioMapa(b) {
+    if (!confirm(`¿Ocultar "${b.barrio}"? Dejará de aparecer en el mapa y en la lista de barrios de la app.`)) return;
+    const { error } = await supabaseClient.from('barrios_geo').update({ oculto: true }).eq('id', b.id);
+    if (error) { infoMapaRuta('No se pudo ocultar: ' + error.message, true); return; }
+    await cargarBarriosMapa();
 }
 
 async function guardarPlanRuta() {
@@ -2109,7 +2185,7 @@ setInterval(() => { const s = document.getElementById('selectBandeja'); if (s &&
 let opCache = { recicladores: null, pesajes: null, empresas: null, solicitudes: [] };
 const puedeOperarCiclo = () => esSuperadmin || ['aseo', 'recicladores'].includes(dependenciaUsuario);
 const kgFmt = n => (Number(n) || 0).toLocaleString('es-CO', { maximumFractionDigits: 1 });
-const MATERIALES_OP = ['PET', 'Cartón', 'Papel', 'Vidrio', 'Chatarra / Metal', 'Plástico (otros)', 'Textil', 'Aparatos y cables'];
+let MATERIALES_OP = ['PET', 'Cartón', 'Papel', 'Vidrio', 'Chatarra / Metal', 'Plástico (otros)', 'Textil', 'Aparatos y cables'];
 
 // Limita lo que viene de CicloGo a la organización del usuario (y a las empresas de su territorio)
 async function alcanceCiclo(accion, datos) {
@@ -2117,6 +2193,10 @@ async function alcanceCiclo(accion, datos) {
     if (!al || !al.limitado) return datos;
     const ids = new Set((al.recicladores || []).map(String)), emp = new Set((al.empresas_ciclogo || []).map(String));
     const recOk = r => ids.has(String(r.id)) || emp.has(String(r.empresa_id));
+    // Las ECA y básculas aliadas pesan el material de cualquier reciclador verificado
+    const esBascula = /^eca/.test(String(al.organizacion && al.organizacion.tipo || ''));
+    if (esBascula && accion === 'recicladores') return Array.isArray(datos) ? datos.filter(r => r.verificado || recOk(r)) : datos;
+    if (esBascula && accion === 'solicitudes_pesables') return datos;
     if (accion === 'recicladores') return Array.isArray(datos) ? datos.filter(recOk) : datos;
     if (accion === 'empresas') return Array.isArray(datos) ? datos.filter(e => emp.has(String(e.id))) : datos;
     if (accion === 'pesajes' || accion === 'solicitudes_pesables') return Array.isArray(datos) ? datos.filter(p => ids.has(String(p.reciclador_id)) || emp.has(String(p.empresa_id))) : datos;
@@ -2161,11 +2241,16 @@ async function cargarOperacion(tabla) {
         return pintarRecicladores();
     }
     if (tabla === 'operacion_pesajes') {
+        await cargarMaterialesPolitica();
         const [p, r, s] = await Promise.all([puenteCiclo('pesajes'), puenteCiclo('recicladores'), puedeOperarCiclo() ? puenteCiclo('solicitudes_pesables') : Promise.resolve([])]);
         if (!p) return avisoPuente(c);
         opCache.pesajes = p; opCache.recicladores = r || []; opCache.solicitudes = s || [];
+        await cargarTiquetesYEvidencias();
         return pintarPesajes();
     }
+    if (tabla === 'operacion_puntos') return cargarPuntosEntrega();
+    if (tabla === 'operacion_interesados') return cargarInteresados();
+    if (tabla === 'operacion_politica') return cargarPoliticaEco();
     if (tabla === 'operacion_ecas') {
         const [e, p, r] = await Promise.all([puenteCiclo('empresas'), puenteCiclo('pesajes'), puenteCiclo('recicladores')]);
         if (!e) return avisoPuente(c);
@@ -2251,16 +2336,26 @@ function formularioPesaje() {
       <h4 style="margin-bottom:10px;">⚖️ Registrar pesaje de entrada y acreditar EcoPuntos</h4>
       <div class="form-banner-grid">
         <div class="form-banner-group"><label>Reciclador *</label><select id="pesReciclador" onchange="pintarSolicitudesPesaje()"><option value="">Selecciona...</option>${vinc.map(r => `<option value="${escaparHTML(String(r.id))}">${escaparHTML(r.nombre_completo)} (CC ${escaparHTML(r.cedula || '—')})${r.verificado ? '' : ' · sin verificar'}</option>`).join('')}</select></div>
-        <div class="form-banner-group"><label>Material *</label><select id="pesMaterial">${MATERIALES_OP.map(m => `<option>${m}</option>`).join('')}</select></div>
-        <div class="form-banner-group"><label>Peso (kg) *</label><input type="number" id="pesPeso" step="0.1" min="0.1" placeholder="Ej: 45.0"></div>
-        <div class="form-banner-group"><label>Calidad</label><select id="pesCalidad"><option value="limpio_seco">Limpio y seco (aprobado)</option><option value="humedo">Húmedo</option><option value="contaminado">Contaminado</option></select></div>
         <div class="form-banner-group"><label>Municipio de origen *</label><select id="pesMuni"><option>Bucaramanga</option><option>Floridablanca</option><option>Girón</option><option>Piedecuesta</option></select></div>
       </div>
-      <label style="font-size:12px; font-weight:700; display:block; margin:10px 0 4px;">Recogidas con QR verificado (marca varias si pesas un lote: el peso se reparte entre ellas)</label>
+      <label style="font-size:12px; font-weight:700; display:block; margin:10px 0 4px;">Materiales pesados en la báscula (agrega una fila por cada material)</label>
+      <div id="pesFilas">${filaMaterialPesaje()}</div>
+      <button type="button" class="btn-chat-admin" style="margin-top:6px;" onclick="agregarFilaPesaje()">➕ Agregar otro material</button>
+      <label style="font-size:12px; font-weight:700; display:block; margin:12px 0 4px;">Recogidas con QR verificado de este reciclador (marca todas las casas de la ruta)</label>
       <div id="pesSolicitudes" style="border:1px solid #ddd; border-radius:8px; padding:8px; max-height:210px; overflow:auto; background:#fff;"><small style="color:#666;">Selecciona primero un reciclador...</small></div>
       <button class="btn-publicar-banner" id="btnRegistrarPesaje" style="margin-top:12px;" onclick="registrarPesaje()">✅ Guardar pesaje y acreditar EcoPuntos</button>
     </div>`;
 }
+
+function filaMaterialPesaje() {
+    return `<div class="pes-fila" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
+        <select class="pes-mat" style="min-width:170px;">${MATERIALES_OP.map(m => `<option>${escaparHTML(m)}</option>`).join('')}</select>
+        <input type="number" class="pes-kg" step="0.1" min="0.1" placeholder="kg" style="width:100px;">
+        <select class="pes-cal"><option value="limpio_seco">Limpio y seco</option><option value="humedo">Húmedo</option><option value="contaminado">Contaminado</option></select>
+        <button type="button" class="btn-logout" style="padding:4px 10px; font-size:12px;" onclick="this.closest('.pes-fila').remove()" title="Quitar fila">✕</button>
+    </div>`;
+}
+function agregarFilaPesaje() { document.getElementById('pesFilas').insertAdjacentHTML('beforeend', filaMaterialPesaje()); }
 
 function pintarSolicitudesPesaje() {
     const id = document.getElementById('pesReciclador').value, c = document.getElementById('pesSolicitudes');
@@ -2272,27 +2367,35 @@ function pintarSolicitudesPesaje() {
         const plazo = queda === null ? '' : (queda <= 0 ? ' · <b style="color:#b91c1c;">plazo vencido</b>' : ` · quedan ${Math.floor(queda)} h`);
         return `<label style="display:flex; gap:8px; align-items:center; padding:5px 2px; border-bottom:1px solid #eee; font-size:13px;">
             <input type="checkbox" class="pes-chk" value="${escaparHTML(String(s.id))}">
-            <span style="flex:1;">#${escaparHTML(String(s.codigo || s.id))} · ${escaparHTML(s.nombre_reporte || s.usuario_email || 'Ciudadano')} (${escaparHTML(s.tipo_residuo || '')})${plazo}</span>
+            <span style="flex:1;">${badgeEvidencia(s.id)}#${escaparHTML(String(s.codigo || s.id))} · ${escaparHTML(s.nombre_reporte || 'Ciudadano')} (${escaparHTML(s.tipo_residuo || '')}${s.cantidad_aproximada ? ' · declaró ' + escaparHTML(s.cantidad_aproximada) : ''})${plazo}</span>
             <input type="number" class="pes-rel" min="0.1" step="0.1" value="1" title="Peso relativo (kg estimados). Si no sabes, deja 1" style="width:64px;"></label>`;
-    }).join('') + '<small style="color:#666; display:block; margin-top:6px;">Con 2 o más marcadas, el peso se reparte según el número de la derecha (deja 1 para partes iguales).</small>';
+    }).join('') + '<small style="color:#666; display:block; margin-top:6px;">Deja 1 en todas y el peso se reparte según lo que declaró cada casa. A ninguna casa se le asigna más de lo que declaró (con la tolerancia de la política); lo que sobra queda como material propio del reciclador, sin EcoPuntos para nadie.</small>';
 }
 
 async function registrarPesaje() {
-    const rec = document.getElementById('pesReciclador').value, peso = parseFloat(document.getElementById('pesPeso').value);
-    if (!rec || !(peso > 0)) { alert('Selecciona un reciclador y escribe el peso.'); return; }
+    const rec = document.getElementById('pesReciclador').value;
+    const filas = [...document.querySelectorAll('#pesFilas .pes-fila')].map(f => ({
+        material: f.querySelector('.pes-mat').value, peso_kg: parseFloat(f.querySelector('.pes-kg').value), calidad: f.querySelector('.pes-cal').value
+    })).filter(f => f.peso_kg > 0);
+    if (!rec || !filas.length) { alert('Selecciona un reciclador y escribe el peso de al menos un material.'); return; }
     const marcadas = [...document.querySelectorAll('#pesSolicitudes .pes-chk:checked')];
-    const pesaje = {
-        reciclador_id: rec, material: document.getElementById('pesMaterial').value, peso_kg: peso,
-        calidad: document.getElementById('pesCalidad').value, municipio: document.getElementById('pesMuni').value,
-        solicitudes: marcadas.map(c => c.value),
-        pesos: marcadas.map(c => parseFloat(c.closest('label').querySelector('.pes-rel').value) || 1)
-    };
+    const solicitudes = marcadas.map(c => c.value);
+    const pesos = marcadas.map(c => parseFloat(c.closest('label').querySelector('.pes-rel').value) || 1);
+    const resumen = filas.map(f => `${f.material}: ${f.peso_kg} kg`).join('\n');
+    if (!confirm(`¿Registrar este pesaje?\n\n${resumen}\n\nRecogidas: ${solicitudes.length || 'ninguna (sin EcoPuntos)'}`)) return;
     const btn = document.getElementById('btnRegistrarPesaje');
     btn.disabled = true; btn.textContent = 'Registrando y acreditando puntos...';
-    const r = await puenteCiclo('registrar_pesaje', { pesaje });
+    let puntos = 0; const notas = [], errores = [];
+    for (const f of filas) {   // un pesaje por material, todos sobre las mismas recogidas
+        const r = await puenteCiclo('registrar_pesaje', { pesaje: { reciclador_id: rec, ...f, municipio: document.getElementById('pesMuni').value, solicitudes, pesos } });
+        if (!r) { errores.push(`${f.material}: ${puenteCiclo.ultimoError || 'no se pudo registrar'}`); continue; }
+        puntos += Number(r.puntos) || 0;
+        if (r.mensaje) notas.push(`${f.material}: ${r.mensaje}`);
+    }
     btn.disabled = false; btn.textContent = '✅ Guardar pesaje y acreditar EcoPuntos';
-    if (!r) { alert(puenteCiclo.ultimoError || 'No se pudo registrar el pesaje.'); return; }
-    alert(r.puntos > 0 ? `¡Pesaje guardado! ${r.lote ? 'Lote: ' : ''}${Number(r.puntos).toLocaleString()} EcoPuntos acreditados.${r.mensaje ? '\n' + r.mensaje : ''}` : (r.mensaje || 'Pesaje registrado.'));
+    alert((errores.length ? '⚠️ Algunos materiales no se registraron:\n' + errores.join('\n') + '\n\n' : '')
+        + (puntos > 0 ? `¡Pesaje guardado! ${Number(puntos).toLocaleString()} EcoPuntos acreditados.` : 'Pesaje registrado.')
+        + (notas.length ? '\n\n' + notas.join('\n') : ''));
     cargarOperacion('operacion_pesajes');
 }
 
@@ -2305,7 +2408,7 @@ function pintarPesajes() {
     const total = lista.reduce((a, p) => a + Number(p.peso_kg || 0), 0);
     const porMat = {}; MATERIALES_OP.forEach(m => porMat[m] = 0);
     lista.forEach(p => { const k = MATERIALES_OP.find(m => normTxt(m) === normTxt(p.material)) || 'Plástico (otros)'; porMat[k] += Number(p.peso_kg || 0); });
-    c.innerHTML = (puedeOperarCiclo() ? formularioPesaje() : '') + `
+    c.innerHTML = (puedeOperarCiclo() ? htmlTiquetesPendientes() + formularioPesaje() : '') + `
       <div class="filters-card" style="margin-bottom:12px;">
         <div class="filter-group"><label>Desde</label><input type="date" id="opDesde" value="${d1}" onchange="pintarPesajes()"></div>
         <div class="filter-group"><label>Hasta</label><input type="date" id="opHasta" value="${d2}" onchange="pintarPesajes()"></div>
@@ -2384,10 +2487,432 @@ async function crearRutaSugerida(p) {
     document.getElementById('cardMapaRutas').scrollIntoView({ behavior: 'smooth' });
 }
 
+/* ==========================================
+   PUNTOS DE ENTREGA (PLAN B DE RECICLAJE)
+   Si ningún reciclador acepta una solicitud en 24 h, la app ciudadana muestra
+   las ECA / puntos de acopio y bodegas más cercanas (tabla puntos_aprovechamiento).
+   La ruta de aprovechamiento sale de "Rutas de recolección" (tipo de servicio con "aprovechamiento").
+========================================== */
+const HORAS_PLAN_B = 24;
+const TIPOS_PUNTO = { eca: '🏭 ECA / punto de acopio', bodega: '🏪 Bodega o chatarrería' };
+let puntosEntrega = [], solicitudesSinAtender = [];
+
+async function cargarPuntosEntrega() {
+    const c = document.getElementById('operacionContenido');
+    c.innerHTML = '<p style="padding:20px; color:#666;">Cargando puntos de entrega...</p>';
+    const limite = new Date(Date.now() - HORAS_PLAN_B * 36e5).toISOString();
+    const [rp, rs] = await Promise.all([
+        supabaseClient.from('puntos_aprovechamiento').select('*').order('municipio').order('nombre'),
+        supabaseClient.from('reportes_reciclaje').select('id, codigo, created_at, nombre_reporte, tipo_residuo, lugar_direccion, municipio, estado, reciclador_id')
+            .eq('estado', 'pendiente').is('reciclador_id', null).lt('created_at', limite).order('created_at', { ascending: true }).limit(200)
+    ]);
+    if (rp.error) {
+        c.innerHTML = `<div class="card" style="padding:18px;"><h4>No se pudieron leer los puntos</h4>
+            <p style="font-size:13px; color:#b71c1c;">${escaparHTML(rp.error.message)}</p>
+            <p style="font-size:12px; color:#666;">¿Ya ejecutaste en Supabase el SQL de <b>puntos_aprovechamiento</b>?</p></div>`;
+        return;
+    }
+    puntosEntrega = rp.data || [];
+    solicitudesSinAtender = rs.data || [];
+    pintarPuntosEntrega();
+}
+
+function pintarPuntosEntrega(editando) {
+    const c = document.getElementById('operacionContenido');
+    const p = editando || {};
+    const coords = (p.lat != null && p.lng != null) ? `${p.lat}, ${p.lng}` : '';
+    const muni = ['Bucaramanga', 'Floridablanca', 'Girón', 'Piedecuesta'];
+    const horasDe = f => Math.floor((Date.now() - new Date(f)) / 36e5);
+    const tarj = (t, v, n) => `<div class="kpi-card"><h4>${t}</h4><div class="kpi-valor">${v}</div><small>${n}</small></div>`;
+
+    c.innerHTML = `
+      <div class="cards-grid" style="margin-bottom:16px;">
+        ${tarj('Solicitudes sin reciclador', solicitudesSinAtender.length, `Más de ${HORAS_PLAN_B} h esperando`)}
+        ${tarj('ECA / puntos de acopio', puntosEntrega.filter(x => x.tipo === 'eca' && x.activo).length, 'Activos')}
+        ${tarj('Bodegas y chatarrerías', puntosEntrega.filter(x => x.tipo === 'bodega' && x.activo).length, 'Activas')}
+      </div>
+      ${solicitudesSinAtender.length ? `<div class="card" style="padding:14px; margin-bottom:18px; border-left:4px solid #e65100;">
+        <h4 style="margin-bottom:8px;">⚠️ Solicitudes de reciclaje sin atender (más de ${HORAS_PLAN_B} h)</h4>
+        <p style="font-size:12px; color:#666; margin-bottom:8px;">A estos ciudadanos la app ya les está mostrando los puntos de entrega. Puedes avisar a los recicladores de la zona.</p>
+        <div class="table-container"><table><thead><tr><th>Solicitud</th><th>Material</th><th>Dirección / Municipio</th><th>Esperando</th></tr></thead><tbody>
+        ${solicitudesSinAtender.map(s => `<tr><td><strong>#${escaparHTML(String(s.codigo || s.id))}</strong><br><small>${escaparHTML(s.nombre_reporte || '')}</small></td>
+          <td>${escaparHTML(s.tipo_residuo || '—')}</td><td>${escaparHTML(s.lugar_direccion || '—')}<br><small>${escaparHTML(s.municipio || '')}</small></td>
+          <td><b style="color:#b91c1c;">${horasDe(s.created_at)} h</b></td></tr>`).join('')}
+        </tbody></table></div></div>` : ''}
+      <div class="card" style="padding:16px; margin-bottom:18px;">
+        <h4 style="margin-bottom:10px;">${p.id ? '✏️ Editar punto de entrega' : '➕ Agregar punto de entrega'}</h4>
+        <input type="hidden" id="ptoId" value="${escaparHTML(String(p.id || ''))}">
+        <div class="form-banner-grid">
+          <div class="form-banner-group"><label>Tipo *</label><select id="ptoTipo">${Object.entries(TIPOS_PUNTO).map(([v, t]) => `<option value="${v}" ${p.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+          <div class="form-banner-group"><label>Nombre *</label><input type="text" id="ptoNombre" maxlength="120" value="${escaparHTML(p.nombre || '')}" placeholder="Ej: ECA Asociación Recicladores del Norte"></div>
+          <div class="form-banner-group"><label>Municipio *</label><select id="ptoMunicipio">${muni.map(m => `<option ${p.municipio === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+          <div class="form-banner-group"><label>Dirección</label><input type="text" id="ptoDireccion" maxlength="200" value="${escaparHTML(p.direccion || '')}" placeholder="Calle 10 # 20-30, barrio..."></div>
+          <div class="form-banner-group"><label>Coordenadas (latitud, longitud)</label><input type="text" id="ptoCoords" value="${escaparHTML(coords)}" placeholder="7.1193, -73.1227"><small style="color:#666;">En Google Maps, mantén presionado el lugar y copia los números que aparecen.</small></div>
+          <div class="form-banner-group"><label>Teléfono</label><input type="text" id="ptoTelefono" maxlength="40" value="${escaparHTML(p.telefono || '')}"></div>
+          <div class="form-banner-group"><label>Horario</label><input type="text" id="ptoHorario" maxlength="120" value="${escaparHTML(p.horario || '')}" placeholder="Lunes a sábado, 7 a. m. a 5 p. m."></div>
+          <div class="form-banner-group"><label>Materiales que recibe</label><input type="text" id="ptoMateriales" maxlength="200" value="${escaparHTML(p.materiales || '')}" placeholder="Cartón, PET, vidrio, chatarra"></div>
+        </div>
+        <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-primary" style="padding:10px 18px; border-radius:20px;" onclick="guardarPuntoEntrega()">💾 Guardar</button>
+          ${p.id ? '<button class="btn-logout" style="padding:10px 18px;" onclick="pintarPuntosEntrega()">Cancelar</button>' : ''}
+        </div>
+      </div>
+      <div class="table-container"><table><thead><tr><th>Punto</th><th>Tipo</th><th>Municipio / Dirección</th><th>Horario / Materiales</th><th>Ubicación</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+      ${puntosEntrega.length ? puntosEntrega.map(x => {
+          const id = escaparHTML(String(x.id));
+          return `<tr><td><strong>${escaparHTML(x.nombre)}</strong><br><small>${escaparHTML(x.telefono || '')}</small></td>
+            <td>${TIPOS_PUNTO[x.tipo] || escaparHTML(x.tipo)}</td>
+            <td>${escaparHTML(x.municipio || '—')}<br><small>${escaparHTML(x.direccion || '')}</small></td>
+            <td><small>${escaparHTML(x.horario || '—')}<br>${escaparHTML(x.materiales || '')}</small></td>
+            <td>${x.lat != null && x.lng != null ? `<a href="https://www.google.com/maps/search/?api=1&query=${x.lat},${x.lng}" target="_blank" rel="noopener">Ver mapa</a>` : '<small style="color:#b71c1c;">Sin coordenadas</small>'}</td>
+            <td><span class="status-badge status-${x.activo ? 'resuelto' : 'cancelada'}">${x.activo ? 'Activo' : 'Oculto'}</span></td>
+            <td><button class="btn-chat-admin" onclick="editarPuntoEntrega('${id}')">✏️ Editar</button>
+              <button class="btn-chat-admin" onclick="alternarPuntoEntrega('${id}', ${x.activo ? 'false' : 'true'})">${x.activo ? 'Ocultar' : 'Mostrar'}</button>
+              <button class="btn-logout" style="padding:6px 10px; font-size:12px;" onclick="eliminarPuntoEntrega('${id}')">🗑️</button></td></tr>`;
+      }).join('') : '<tr><td colspan="7" style="text-align:center; padding:18px;">Aún no hay puntos registrados. Agrega el primero con el formulario de arriba.</td></tr>'}
+      </tbody></table></div>`;
+}
+
+function leerCoordenadas(texto) {
+    const t = String(texto || '').trim();
+    if (!t) return { lat: null, lng: null };
+    const m = t.match(/(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)/);
+    if (!m) return null;
+    const lat = parseFloat(m[1].replace(',', '.')), lng = parseFloat(m[2].replace(',', '.'));
+    if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return { lat, lng };
+}
+
+async function guardarPuntoEntrega() {
+    const v = id => (document.getElementById(id)?.value || '').trim();
+    const nombre = v('ptoNombre');
+    if (!nombre) { alert('Escribe el nombre del punto.'); return; }
+    const coords = leerCoordenadas(v('ptoCoords'));
+    if (!coords) { alert('Las coordenadas no son válidas. Escríbelas así: 7.1193, -73.1227'); return; }
+    if (coords.lat == null && !v('ptoDireccion')) { alert('Escribe al menos la dirección o las coordenadas para que el ciudadano pueda llegar.'); return; }
+    const fila = {
+        tipo: v('ptoTipo'), nombre, municipio: v('ptoMunicipio'), direccion: v('ptoDireccion') || null,
+        telefono: v('ptoTelefono') || null, horario: v('ptoHorario') || null, materiales: v('ptoMateriales') || null,
+        lat: coords.lat, lng: coords.lng, updated_at: new Date().toISOString()
+    };
+    const id = v('ptoId');
+    const q = id ? supabaseClient.from('puntos_aprovechamiento').update(fila).eq('id', id)
+                 : supabaseClient.from('puntos_aprovechamiento').insert([fila]);
+    const { error } = await q;
+    if (error) { alert('No se pudo guardar: ' + error.message); return; }
+    cargarPuntosEntrega();
+}
+
+function editarPuntoEntrega(id) {
+    const p = puntosEntrega.find(x => String(x.id) === String(id));
+    if (!p) return;
+    pintarPuntosEntrega(p);
+    document.getElementById('operacionContenido').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function alternarPuntoEntrega(id, activo) {
+    const { error } = await supabaseClient.from('puntos_aprovechamiento').update({ activo, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) { alert('No se pudo actualizar: ' + error.message); return; }
+    cargarPuntosEntrega();
+}
+
+async function eliminarPuntoEntrega(id) {
+    if (!confirm('¿Eliminar este punto de entrega? Si solo quieres que no aparezca por un tiempo, usa "Ocultar".')) return;
+    const { error } = await supabaseClient.from('puntos_aprovechamiento').delete().eq('id', id);
+    if (error) { alert('No se pudo eliminar: ' + error.message); return; }
+    cargarPuntosEntrega();
+}
+
+/* ==========================================
+   QUIERO PARTICIPAR: interesados en "Entregar a recicladores" (función en Próximamente)
+   Los deja la app ciudadana (recicladores-proximamente.js) en interesados_recicladores.
+========================================== */
+const PERFILES_INTERES = { reciclador: 'Reciclador(a) de oficio', asociacion: 'Asociación / ECA', ciudadano: 'Ciudadano(a)', empresa: 'Empresa / conjunto', otro: 'Otro' };
+const ESTADOS_INTERES = { nuevo: ['Nuevo', 'pendiente'], contactado: ['Contactado', 'resuelto'], descartado: ['Descartado', 'cancelada'] };
+let interesados = [], filtroInteres = { perfil: '', estado: '' };
+
+async function cargarInteresados() {
+    const c = document.getElementById('operacionContenido');
+    c.innerHTML = '<p style="padding:20px; color:#666;">Cargando interesados...</p>';
+    const { data, error } = await supabaseClient.from('interesados_recicladores').select('*').order('created_at', { ascending: false }).limit(1000);
+    if (error) {
+        c.innerHTML = `<div class="card" style="padding:18px;"><h4>No se pudieron leer los interesados</h4>
+            <p style="font-size:13px; color:#b71c1c;">${escaparHTML(error.message)}</p>
+            <p style="font-size:12px; color:#666;">¿Ya existe en Supabase la tabla <b>interesados_recicladores</b>?</p></div>`;
+        return;
+    }
+    interesados = data || [];
+    pintarInteresados();
+}
+
+function filtrarInteresados(campo, valor) { filtroInteres[campo] = valor; pintarInteresados(); }
+
+function pintarInteresados() {
+    const c = document.getElementById('operacionContenido');
+    const tarj = (t, v, n) => `<div class="kpi-card"><h4>${t}</h4><div class="kpi-valor">${v}</div><small>${n}</small></div>`;
+    const cuenta = f => interesados.filter(f).length;
+    const lista = interesados.filter(x => (!filtroInteres.perfil || x.perfil === filtroInteres.perfil) && (!filtroInteres.estado || x.estado === filtroInteres.estado));
+    const opciones = (obj, sel, todos) => `<option value="">${todos}</option>` + Object.entries(obj).map(([v, t]) => `<option value="${v}" ${sel === v ? 'selected' : ''}>${Array.isArray(t) ? t[0] : t}</option>`).join('');
+    const fecha = f => new Date(f).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+    const wa = t => { const d = String(t || '').replace(/\D/g, ''); return d.length >= 10 ? `https://wa.me/${d.length === 10 ? '57' + d : d}` : ''; };
+
+    c.innerHTML = `
+      <div class="cards-grid" style="margin-bottom:16px;">
+        ${tarj('Interesados', interesados.length, 'Total registrados')}
+        ${tarj('Sin contactar', cuenta(x => x.estado === 'nuevo'), 'Estado "Nuevo"')}
+        ${tarj('Recicladores de oficio', cuenta(x => x.perfil === 'reciclador'), 'Personas')}
+        ${tarj('Asociaciones / ECA', cuenta(x => x.perfil === 'asociacion'), 'Organizaciones')}
+      </div>
+      <div class="card" style="padding:14px; margin-bottom:14px; border-left:4px solid #e65100;">
+        <p style="font-size:13px; color:#555; margin:0;">"Entregar a recicladores" está en <b>Próximamente</b> en la app. Aquí llegan quienes tocaron <b>Quiero participar</b>.</p>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; align-items:center;">
+        <select onchange="filtrarInteresados('perfil', this.value)" style="padding:8px; border-radius:8px;">${opciones(PERFILES_INTERES, filtroInteres.perfil, 'Todos los perfiles')}</select>
+        <select onchange="filtrarInteresados('estado', this.value)" style="padding:8px; border-radius:8px;">${opciones(ESTADOS_INTERES, filtroInteres.estado, 'Todos los estados')}</select>
+        <button class="btn-chat-admin" onclick="exportarInteresadosCSV()">⬇️ Exportar CSV</button>
+        <button class="btn-chat-admin" onclick="cargarInteresados()">🔄 Actualizar</button>
+      </div>
+      <div class="table-container"><table><thead><tr><th>Fecha</th><th>Persona</th><th>Contacto</th><th>Perfil / Municipio</th><th>Mensaje</th><th>Estado</th><th>Notas internas</th></tr></thead><tbody>
+      ${lista.length ? lista.map(x => {
+          const id = escaparHTML(String(x.id)), w = wa(x.telefono), est = ESTADOS_INTERES[x.estado] || [x.estado, 'pendiente'];
+          return `<tr><td><small>${fecha(x.created_at)}</small></td>
+            <td><strong>${escaparHTML(x.nombre)}</strong></td>
+            <td>${escaparHTML(x.telefono)}${w ? ` · <a href="${w}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<br><small>${x.correo ? `<a href="mailto:${escaparHTML(x.correo)}">${escaparHTML(x.correo)}</a>` : '—'}</small></td>
+            <td>${escaparHTML(PERFILES_INTERES[x.perfil] || x.perfil)}<br><small>${escaparHTML(x.municipio || '—')}</small></td>
+            <td style="max-width:260px;"><small>${escaparHTML(x.mensaje || '—')}</small></td>
+            <td><span class="status-badge status-${est[1]}">${est[0]}</span><br>
+              <select onchange="cambiarEstadoInteresado('${id}', this.value)" style="margin-top:6px; padding:4px; border-radius:6px; font-size:12px;">${Object.entries(ESTADOS_INTERES).map(([v, t]) => `<option value="${v}" ${x.estado === v ? 'selected' : ''}>${t[0]}</option>`).join('')}</select></td>
+            <td><textarea rows="2" maxlength="1000" style="width:180px; font-size:12px; padding:4px; border-radius:6px;" onchange="guardarNotaInteresado('${id}', this.value)" placeholder="Ej: llamado el 12/12">${escaparHTML(x.notas || '')}</textarea></td></tr>`;
+      }).join('') : '<tr><td colspan="7" style="text-align:center; padding:18px;">Aún no hay interesados con estos filtros.</td></tr>'}
+      </tbody></table></div>`;
+}
+
+async function actualizarInteresado(id, cambios) {
+    const { error } = await supabaseClient.from('interesados_recicladores').update(cambios).eq('id', id);
+    if (error) { alert('No se pudo guardar: ' + error.message); return false; }
+    const x = interesados.find(i => String(i.id) === String(id));
+    if (x) Object.assign(x, cambios);
+    return true;
+}
+
+async function cambiarEstadoInteresado(id, estado) { if (await actualizarInteresado(id, { estado })) pintarInteresados(); }
+async function guardarNotaInteresado(id, notas) { await actualizarInteresado(id, { notas: String(notas || '').trim() || null }); }
+
+function exportarInteresadosCSV() {
+    const cel = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const filas = [['Fecha', 'Nombre', 'Teléfono', 'Correo', 'Perfil', 'Municipio', 'Mensaje', 'Estado', 'Notas']]
+        .concat(interesados.map(x => [new Date(x.created_at).toLocaleString('es-CO'), x.nombre, x.telefono, x.correo, PERFILES_INTERES[x.perfil] || x.perfil, x.municipio, x.mensaje, (ESTADOS_INTERES[x.estado] || [x.estado])[0], x.notas]));
+    const blob = new Blob(['﻿' + filas.map(f => f.map(cel).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `interesados_recicladores_${hoyLocal()}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ==========================================
+   POLÍTICA DE ECOPUNTOS (solo superadmin / equipo EcoSTAN)
+   Tarifas por material, topes, anticipo, bonos y valor del EcoPunto.
+   Los valores viven en Supabase (eco_parametros y eco_tarifas); las funciones de puntos los leen.
+   Un cambio aplica a los pesajes nuevos, nunca a los puntos ya ganados.
+========================================== */
+let politicaEco = null;
+const GRUPOS_POLITICA = { general: '💲 Valor y vigencia', recogida: '🚲 Recogida y reparto', topes: '🧱 Topes', calidad: '🧪 Calidad', bonos: '🎁 Bonos' };
+
+async function cargarMaterialesPolitica() {
+    try {
+        const { data } = await supabaseClient.rpc('eco_politica_publica');
+        if (data && Array.isArray(data.tarifas) && data.tarifas.length) {
+            politicaEco = data;
+            MATERIALES_OP = data.tarifas.filter(t => t.activo).map(t => t.material);
+        }
+    } catch (e) { /* si falla, se queda la lista por defecto */ }
+}
+
+async function cargarPoliticaEco() {
+    const c = document.getElementById('operacionContenido');
+    c.innerHTML = '<p style="padding:20px; color:#666;">Cargando la política de EcoPuntos...</p>';
+    const [pol, hist] = await Promise.all([
+        supabaseClient.rpc('eco_politica_publica'),
+        supabaseClient.rpc('eco_politica_historial_listar', { p_limite: 50 })
+    ]);
+    if (pol.error || !pol.data) {
+        c.innerHTML = `<div class="card" style="padding:18px;"><h4>No se pudo leer la política</h4><p style="font-size:13px; color:#b71c1c;">${escaparHTML(pol.error ? pol.error.message : 'Sin datos')}</p><p style="font-size:12px; color:#666;">¿Ya ejecutaste el SQL de la política de EcoPuntos?</p></div>`;
+        return;
+    }
+    politicaEco = pol.data;
+    pintarPoliticaEco(hist.data || []);
+}
+
+function pintarPoliticaEco(historial) {
+    const c = document.getElementById('operacionContenido');
+    const pol = politicaEco, cop = Number(pol.parametros.valor_cop) || 10;
+    const editable = esSuperadmin;
+    const dis = editable ? '' : 'disabled';
+    const fmtCop = n => '$' + Math.round(n).toLocaleString('es-CO');
+    const grupos = {};
+    (pol.detalle || []).forEach(p => { (grupos[p.grupo] = grupos[p.grupo] || []).push(p); });
+
+    c.innerHTML = `
+      ${editable ? '' : '<div class="card" style="padding:12px; margin-bottom:12px; background:#fff8e1;">Solo el superadmin puede cambiar estos valores. Aquí puedes consultarlos.</div>'}
+      <div class="card" style="padding:16px; margin-bottom:16px;">
+        <h4 style="margin-bottom:4px;">⭐ EcoPuntos por kilo de cada material</h4>
+        <p style="font-size:12px; color:#666; margin-bottom:10px;">Ajusta según el precio del mercado. Junto a cada tarifa ves su equivalencia en pesos con el valor actual del EcoPunto (${fmtCop(cop)}).</p>
+        <div class="table-container"><table><thead><tr><th>Material</th><th>EcoPuntos por kg</th><th>Equivale a</th><th>Sin tope diario de kg</th><th>Activo</th></tr></thead>
+        <tbody id="polTarifas">${(pol.tarifas || []).map(t => filaTarifaPolitica(t, cop, dis)).join('')}</tbody></table></div>
+        ${editable ? '<button type="button" class="btn-chat-admin" style="margin-top:8px;" onclick="agregarMaterialPolitica()">➕ Agregar material</button>' : ''}
+      </div>
+      ${Object.keys(GRUPOS_POLITICA).filter(g => grupos[g]).map(g => `
+        <div class="card" style="padding:16px; margin-bottom:16px;">
+          <h4 style="margin-bottom:10px;">${GRUPOS_POLITICA[g]}</h4>
+          <div class="form-banner-grid">${grupos[g].map(p => `
+            <div class="form-banner-group"><label>${escaparHTML(p.nombre)} <small style="color:#888;">(${escaparHTML(p.unidad || '')})</small></label>
+              <input type="number" class="pol-param" data-clave="${escaparHTML(p.clave)}" data-original="${p.valor}" value="${p.valor}" min="0" step="${['factor_humedo', 'factor_contaminado', 'tolerancia_reparto'].includes(p.clave) ? '0.05' : '1'}" ${dis}>
+              ${p.actualizado_por ? `<small style="color:#888;">Último cambio: ${escaparHTML(p.actualizado_por)} · ${new Date(p.actualizado_at).toLocaleDateString('es-CO')}</small>` : ''}
+            </div>`).join('')}</div>
+        </div>`).join('')}
+      ${editable ? `<div class="card" style="padding:16px; margin-bottom:16px; position:sticky; bottom:0; z-index:5;">
+          <button class="btn-primary" style="padding:12px 22px; border-radius:20px;" onclick="guardarPoliticaEco()">💾 Guardar cambios</button>
+          <span style="font-size:12px; color:#666; margin-left:10px;">Rige desde ya para los pesajes nuevos. Recuerda avisar a los ciudadanos si cambian las tarifas.</span>
+        </div>` : ''}
+      <div class="card" style="padding:16px;">
+        <h4 style="margin-bottom:10px;">🕒 Historial de cambios</h4>
+        ${historial.length ? `<div class="table-container"><table><thead><tr><th>Fecha</th><th>Qué cambió</th><th>Antes</th><th>Ahora</th><th>Quién</th></tr></thead><tbody>
+          ${historial.map(h => `<tr><td>${new Date(h.created_at).toLocaleString('es-CO')}</td><td>${h.tipo === 'tarifa' ? 'Tarifa · ' : ''}${escaparHTML(nombreParametro(h.clave))}</td>
+            <td>${h.valor_anterior ?? '—'}</td><td><b>${h.valor_nuevo ?? '—'}</b></td><td>${escaparHTML(h.usuario || '')}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p style="font-size:13px; color:#666;">Aún no hay cambios registrados.</p>'}
+      </div>`;
+    c.querySelectorAll('.pol-tarifa').forEach(i => i.oninput = () => {
+        const v = Number(i.value) || 0, celda = i.closest('tr').querySelector('.pol-equiv');
+        if (celda) celda.textContent = fmtCop(v * cop) + ' por kg';
+    });
+}
+
+function filaTarifaPolitica(t, cop, dis) {
+    return `<tr data-material="${escaparHTML(t.material)}">
+        <td><strong>${escaparHTML(t.material)}</strong></td>
+        <td><input type="number" class="pol-tarifa" min="0" step="1" value="${t.puntos_kg}" data-original="${t.puntos_kg}" style="width:90px;" ${dis}></td>
+        <td class="pol-equiv">$${Math.round(t.puntos_kg * cop).toLocaleString('es-CO')} por kg</td>
+        <td><input type="checkbox" class="pol-exento" ${t.exento_tope_diario ? 'checked' : ''} data-original="${t.exento_tope_diario}" ${dis}></td>
+        <td><input type="checkbox" class="pol-activo" ${t.activo ? 'checked' : ''} data-original="${t.activo}" ${dis}></td></tr>`;
+}
+
+function nombreParametro(clave) {
+    const p = politicaEco && (politicaEco.detalle || []).find(x => x.clave === clave);
+    return p ? p.nombre : clave;
+}
+
+function agregarMaterialPolitica() {
+    const nombre = (prompt('Nombre del material nuevo (ej: Aluminio):') || '').trim();
+    if (!nombre) return;
+    if ([...document.querySelectorAll('#polTarifas tr')].some(tr => normTxt(tr.dataset.material) === normTxt(nombre))) { alert('Ese material ya existe.'); return; }
+    document.getElementById('polTarifas').insertAdjacentHTML('beforeend',
+        filaTarifaPolitica({ material: nombre, puntos_kg: 0, exento_tope_diario: false, activo: true }, Number(politicaEco.parametros.valor_cop) || 10, ''));
+    const fila = document.getElementById('polTarifas').lastElementChild;
+    fila.querySelectorAll('[data-original]').forEach(x => x.dataset.original = '__nuevo');
+    fila.querySelector('.pol-tarifa').focus();
+}
+
+async function guardarPoliticaEco() {
+    const parametros = {}, tarifas = [], cambios = [];
+    document.querySelectorAll('.pol-param').forEach(i => {
+        if (i.value === '' || Number(i.value) < 0) return;
+        if (Number(i.value) !== Number(i.dataset.original)) { parametros[i.dataset.clave] = Number(i.value); cambios.push(`${nombreParametro(i.dataset.clave)}: ${i.dataset.original} → ${i.value}`); }
+    });
+    document.querySelectorAll('#polTarifas tr').forEach(tr => {
+        const v = tr.querySelector('.pol-tarifa'), ex = tr.querySelector('.pol-exento'), ac = tr.querySelector('.pol-activo');
+        const nuevo = v.dataset.original === '__nuevo';
+        const cambio = nuevo || Number(v.value) !== Number(v.dataset.original) || String(ex.checked) !== ex.dataset.original || String(ac.checked) !== ac.dataset.original;
+        if (!cambio) return;
+        tarifas.push({ material: tr.dataset.material, puntos_kg: Number(v.value) || 0, exento_tope_diario: ex.checked, activo: ac.checked });
+        cambios.push(`${tr.dataset.material}: ${nuevo ? 'nuevo' : v.dataset.original} → ${v.value} EcoPuntos/kg${ac.checked ? '' : ' (inactivo)'}`);
+    });
+    if (!cambios.length) { alert('No hay cambios para guardar.'); return; }
+    if (!confirm('¿Guardar estos cambios en la política de EcoPuntos?\n\n' + cambios.join('\n') + '\n\nAplican desde ya a los pesajes nuevos.')) return;
+    const { data, error } = await supabaseClient.rpc('eco_politica_guardar', { p_parametros: parametros, p_tarifas: tarifas });
+    if (error) { alert('No se pudo guardar: ' + error.message); return; }
+    alert(`✅ Política actualizada (${data && data.cambios || cambios.length} cambios).`);
+    cargarPoliticaEco();
+}
+
+/* ==========================================
+   TIQUETES DE BÁSCULAS NO REGISTRADAS Y EVIDENCIAS DE RECOGIDA
+   El reciclador sube desde CicloGo la foto del tiquete (y en cada casa, foto + ubicación).
+   Aquí se revisan: al aprobar se reparten los kilos con las mismas reglas de la báscula.
+========================================== */
+async function cargarTiquetesYEvidencias() {
+    opCache.tiquetes = []; opCache.evidencias = {};
+    try {
+        const { data: t } = await supabaseClient.from('pesajes_pendientes').select('*').eq('estado', 'pendiente').order('created_at', { ascending: true });
+        opCache.tiquetes = t || [];
+        const ids = [...new Set([...(opCache.solicitudes || []).map(x => String(x.id)), ...opCache.tiquetes.flatMap(x => x.solicitudes || [])])];
+        if (ids.length) {
+            const { data: ev } = await supabaseClient.from('evidencias_recogida').select('reporte_id, foto_path, distancia_m, materiales, kg_estimado, created_at').in('reporte_id', ids.slice(0, 300));
+            (ev || []).forEach(e => { (opCache.evidencias[e.reporte_id] = opCache.evidencias[e.reporte_id] || []).push(e); });
+        }
+    } catch (e) { /* si aún no se ejecutó el SQL, la sección no aparece */ }
+}
+
+function badgeEvidencia(reporteId) {
+    const ev = (opCache.evidencias || {})[String(reporteId)];
+    if (!ev || !ev.length) return '<span title="Sin foto de la entrega" style="color:#999;">○ </span>';
+    const d = ev[ev.length - 1].distancia_m;
+    const lejos = d != null && Number(d) > 300;
+    return `<a href="#" onclick="verFotoEvidencia('${escaparHTML(ev[ev.length - 1].foto_path)}'); return false;" title="Foto de la entrega${d != null ? ' a ' + d + ' m de la dirección' : ''}" style="text-decoration:none; color:${lejos ? '#b45309' : '#15803d'};">📸${lejos ? '⚠️' : ''} </a>`;
+}
+
+function htmlTiquetesPendientes() {
+    const t = opCache.tiquetes || [];
+    if (!t.length) return '';
+    const mapaSol = {}; (opCache.solicitudes || []).forEach(x => { mapaSol[String(x.id)] = x; });
+    return `<div class="card" style="padding:16px; margin-bottom:18px; border-left:4px solid #d97706;">
+      <h4 style="margin-bottom:6px;">🧾 Tiquetes por revisar (${t.length})</h4>
+      <p style="font-size:12px; color:#666; margin-bottom:10px;">Pesajes en bodegas no registradas. Revisa que la foto del tiquete coincida con los kilos. Al aprobar, se reparten entre las casas con la tolerancia de la política.</p>
+      ${t.map(x => `<div style="border:1px solid #eee; border-radius:10px; padding:10px; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <strong>${escaparHTML(x.reciclador_nombre || 'Reciclador ' + x.reciclador_id)} · ${escaparHTML(x.bascula || '')}</strong>
+            <small>${new Date(x.created_at).toLocaleString('es-CO')}</small>
+          </div>
+          <p style="margin:6px 0; font-size:13px;">${(x.materiales || []).map(m => `<b>${escaparHTML(m.material)}</b>: ${kgFmt(m.kg)} kg`).join(' · ')}</p>
+          <p style="margin:0 0 8px; font-size:12px; color:#555;">Recogidas: ${(x.solicitudes || []).map(id => `${badgeEvidencia(id)}#${escaparHTML(String((mapaSol[id] || {}).codigo || id))}${(mapaSol[id] || {}).cantidad_aproximada ? ' (declaró ' + escaparHTML(mapaSol[id].cantidad_aproximada) + ')' : ''}`).join(', ')}</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${x.foto_path ? `<button class="btn-chat-admin" onclick="verFotoEvidencia('${escaparHTML(x.foto_path)}')">🖼️ Ver tiquete</button>` : ''}
+            <select id="tiqCal-${x.id}"><option value="limpio_seco">Limpio y seco</option><option value="humedo">Húmedo</option><option value="contaminado">Contaminado</option></select>
+            <button class="btn-chat-admin" style="background:#15803d; color:#fff;" onclick="revisarTiquete(${x.id}, true)">✅ Aprobar</button>
+            <button class="btn-logout" style="padding:6px 10px; font-size:12px;" onclick="revisarTiquete(${x.id}, false)">✕ Rechazar</button>
+          </div></div>`).join('')}
+    </div>`;
+}
+
+async function verFotoEvidencia(ruta) {
+    const { data, error } = await supabaseClient.storage.from('evidencias').createSignedUrl(ruta, 600);
+    if (error || !data) { alert('No se pudo abrir la foto: ' + (error ? error.message : '')); return; }
+    window.open(data.signedUrl, '_blank', 'noopener');
+}
+
+async function revisarTiquete(id, aprobar) {
+    let motivo = null;
+    if (aprobar) {
+        if (!confirm('¿Aprobar este tiquete y abonar los EcoPuntos a los ciudadanos?')) return;
+    } else {
+        motivo = (prompt('¿Por qué se rechaza? (queda registrado en el tiquete)') || '').trim();
+        if (!motivo) return;
+    }
+    const cal = document.getElementById('tiqCal-' + id);
+    const { data, error } = await supabaseClient.rpc('eco_revisar_tiquete', { p_id: id, p_aprobar: aprobar, p_calidad: cal ? cal.value : 'limpio_seco', p_motivo: motivo });
+    if (error) { alert('No se pudo: ' + error.message); return; }
+    alert(aprobar ? `✅ Tiquete aprobado. ${Number(data && data.puntos || 0).toLocaleString()} EcoPuntos abonados.` : 'Tiquete rechazado.');
+    cargarOperacion('operacion_pesajes');
+}
+
 Object.assign(window, {
+    verFotoEvidencia, revisarTiquete,
+    guardarPoliticaEco, agregarMaterialPolitica, agregarFilaPesaje,
+    pintarPuntosEntrega, guardarPuntoEntrega, editarPuntoEntrega, alternarPuntoEntrega, eliminarPuntoEntrega,
+    cargarInteresados, filtrarInteresados, cambiarEstadoInteresado, guardarNotaInteresado, exportarInteresadosCSV,
     pintarRecicladores, verificarReciclador, pintarPesajes, exportarPesajesCSV,
     vincularReciclador, desvincularReciclador, alternarPremiumEmpresa, pintarSolicitudesPesaje, registrarPesaje,
-    cargarBarriosMapa, descargarLimitesOSM, calcularRecorrido, guardarPlanRuta, limpiarPlanRuta, refrescarEstiloBarrios,
+    cargarBarriosMapa, descargarLimitesOSM, agregarBarrioManual, calcularRecorrido, guardarPlanRuta, limpiarPlanRuta, refrescarEstiloBarrios,
     irAModulo, alternarSidebar,
     eliminarReporte, eliminarCerradosBandeja, exportarBitacora,
     mantRevisarConfirmacion, ejecutarMantenimiento,
@@ -2407,7 +2932,7 @@ Object.assign(window, {
     cerrarSesion,
     crearUsuarioPanel,
     desbloquearUsuario,
-    cargarLimitesOficiales, editarPlan, verPlanGuardado, filtrarBuscadorBarrios, registrarNovedad, cambiarEstadoPlan, alternarActivoPlan, borrarPlanGuardado,
+    editarPlan, verPlanGuardado, filtrarBuscadorBarrios, registrarNovedad, cambiarEstadoPlan, alternarActivoPlan, borrarPlanGuardado,
     editarUsuarioPanel,
     eliminarBanner,
     eliminarRuta,
@@ -2439,6 +2964,7 @@ alDOMListo(() => {
         if (optAbandonados) optAbandonados.remove();
         if (optViolenciaAnimal) optViolenciaAnimal.remove();
         if (optCiudadania) optCiudadania.remove();
+        document.getElementById('optPropuestas')?.remove();
         if (optUsuarios) optUsuarios.remove();
         if (optBloqueados) optBloqueados.remove();
         const optKpi = document.getElementById('optKpi');
@@ -2452,6 +2978,10 @@ alDOMListo(() => {
     setInterval(refrescarContadores, 90000);
     escucharRutasAdmin();
     permisosPromesa = aplicarPermisosDependencia();
+    permisosPromesa.then(() => {
+        // Avisos de radicados por vencer, respuestas y documentos: solo si el usuario tiene el módulo
+        if (document.querySelector('#selectBandeja option[value="propuestas_ciudadania"]')) ciudadaniaAdmin.iniciarVigilancia(notificarEscritorio);
+    });
     solicitarPermisoNotificacionesEscritorio();
     inicializarFormularioBanners();
 });

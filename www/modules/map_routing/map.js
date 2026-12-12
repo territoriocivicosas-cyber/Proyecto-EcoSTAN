@@ -305,9 +305,8 @@ async function cargarReportesMapaInicio(forzar) {
     ultimaCargaMapaInicio = Date.now();
     try {
         const tipos = Object.entries(TIPOS_MAPA);
-        const res = await Promise.all(tipos.map(([tabla, t]) =>
-            supabaseClient.from(tabla).select(`id, latitud, longitud, estado, created_at, nombre_reporte, ${t.campo}`)
-                .order('created_at', { ascending: false }).limit(500)));
+        // El servidor entrega solo lo necesario para el mapa (sin datos personales; las recogidas en casa, solo las propias)
+        const res = await Promise.all(tipos.map(([tabla]) => supabaseClient.rpc('eco_reportes_mapa', { p_tabla: tabla })));
 
         if (capaReportesMapa) mapInstance.removeLayer(capaReportesMapa);
         capaReportesMapa = L.markerClusterGroup ? L.markerClusterGroup({

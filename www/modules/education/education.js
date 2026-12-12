@@ -8,7 +8,10 @@ import { escaparHtml, fechaLocalISO, mostrarToast, registrarErrorApp, abrirEnlac
 import { supabaseClient } from '../../core/supabaseClient.js';
 import { alEntrarEnSeccion } from '../../core/navigation.js';
 import { registrarNovedadCampana, alertaAppActiva } from '../../core/notifications.js';
-import { rpcEco, ecoAvisar, lanzarConfeti, pintarBilletera } from '../rewards/rewards.js';
+import { rpcEco, ecoAvisar, lanzarConfeti, pintarBilletera, UNIDAD_ECO } from '../rewards/rewards.js';
+import { ECOPUNTOS_ACTIVO, abrirEcoPuntosProximamente, etapaArbol, ETAPAS_ARBOL } from '../../core/proximamente.js';
+
+const PTS = ECOPUNTOS_ACTIVO ? 'pts' : 'hojas';
 
 let ecoModulos = [];
 let ecoTemporizador = null;
@@ -20,7 +23,7 @@ export async function cargarEco() {
     if (!aviso || !contenido) return;
 
     const mostrarAviso = texto => { aviso.textContent = texto; aviso.hidden = false; contenido.hidden = true; };
-    if (!datosUsuarioApp().email) { mostrarAviso('Inicia sesión para acumular EcoPuntos.'); return; }
+    if (!datosUsuarioApp().email) { mostrarAviso(ECOPUNTOS_ACTIVO ? 'Inicia sesión para acumular EcoPuntos.' : 'Inicia sesión para guardar tu progreso y hacer crecer tu árbol.'); return; }
 
     try {
         const [resumen, trivia, modulos] = await Promise.all([rpcEco('eco_resumen'), rpcEco('trivia_del_dia'), rpcEco('modulos_eco')]);
@@ -34,12 +37,27 @@ export async function cargarEco() {
         iniciarTemporizadorTrivia();
         cargarAccionAmbiental(resumen);
     } catch (e) {
-        mostrarAviso('No se pudieron cargar tus EcoPuntos. Verifica tu conexión e inicia sesión de nuevo.');
+        mostrarAviso('No se pudo cargar tu progreso. Verifica tu conexión e inicia sesión de nuevo.');
         registrarErrorApp('cargarEco', e);
     }
 }
 
+// Árbol de aprendizaje: las hojas son el total histórico ganado (no se gastan ni vencen)
+function htmlArbol(r, compacto) {
+    const a = etapaArbol(r.ganados);
+    const camino = ETAPAS_ARBOL.map((e, k) => `<span class="arbol-paso${k < a.nivel ? ' hecho' : ''}" title="${e.nombre} (${e.desde} hojas)">${e.icono}</span>`).join('<i></i>');
+    return `<div class="eco-caja arbol-caja${compacto ? ' compacto' : ''}">
+        <div class="arbol-fila"><span class="arbol-icono">${a.icono}</span>
+            <div><strong>MI ÁRBOL DE APRENDIZAJE</strong><div class="arbol-etapa">Nivel ${a.nivel} · ${a.nombre}</div></div>
+            <span class="eco-puntos">🍃 ${a.hojas} hojas</span></div>
+        <div class="eco-barra"><div style="width:${a.pct}%"></div></div>
+        <small>${a.siguiente ? `Te faltan ${a.faltan} hojas para llegar a ${a.siguiente.icono} ${a.siguiente.nombre}` : '🏆 ¡Tu bosque está completo! Sigue aprendiendo.'}</small>
+        <div class="arbol-camino">${camino}</div>
+    </div>`;
+}
+
 function htmlEcoEncabezado(r) {
+    if (!ECOPUNTOS_ACTIVO) return htmlArbol(r);
     const n = r.nivel;
     const pct = n.hasta ? Math.min(100, Math.round(((r.ganados - n.desde) / (n.hasta - n.desde)) * 100)) : 100;
     return `<div class="eco-caja eco-header">
@@ -53,10 +71,10 @@ function htmlEcoTrivia(t) {
     if (!t || !t.disponible) return '';
     if (t.ya_respondida) {
         return `<div class="eco-caja"><strong>⚡ DESAFÍO DEL DÍA</strong>
-            <p>${t.acierto ? '🎉 ¡Acertaste y ganaste +20 EcoPuntos!' : 'Hoy no acertaste, ¡mañana hay otra oportunidad!'}</p>
+            <p>${t.acierto ? `🎉 ¡Acertaste y ganaste +20 ${UNIDAD_ECO}!` : 'Hoy no acertaste, ¡mañana hay otra oportunidad!'}</p>
             <small>${escaparHtml(t.explicacion || '')}</small><br><small>Vuelve mañana por una nueva trivia.</small></div>`;
     }
-    return `<div class="eco-caja"><strong>⚡ DESAFÍO DEL DÍA (+20 PTS)</strong>
+    return `<div class="eco-caja"><strong>⚡ DESAFÍO DEL DÍA (+20 ${PTS.toUpperCase()})</strong>
         <p>${escaparHtml(t.pregunta)}</p>
         ${(t.opciones || []).map((o, i) => `<button type="button" class="eco-opcion" onclick="responderTrivia(${t.id}, ${i})">${escaparHtml(o)}</button>`).join('')}
         <small id="ecoTiempo">⏱️ 15 s</small></div>`;
@@ -84,7 +102,7 @@ export async function responderTrivia(id, opcion) {
     document.querySelectorAll('.eco-opcion').forEach(b => { b.disabled = true; });
     try {
         const r = await rpcEco('responder_trivia', { p_trivia_id: id, p_opcion: opcion });
-        if (r.correcta) { lanzarConfeti(); ecoAvisar('¡Correcto! Ganaste +20 EcoPuntos por la trivia del día.', 'eco-trivia-' + fechaLocalISO()); }
+        if (r.correcta) { lanzarConfeti(); ecoAvisar(`¡Correcto! Ganaste +20 ${UNIDAD_ECO} por la trivia del día.`, 'eco-trivia-' + fechaLocalISO()); }
         else mostrarToast('Casi... ' + (r.explicacion || ''));
     } catch (e) { mostrarToast(e.message || 'No se pudo enviar tu respuesta.'); }
     cargarEco();
@@ -94,7 +112,7 @@ function htmlEcoAcademia() {
     return `<div class="eco-caja"><strong>📚 ECO-ACADEMIA</strong>
         ${ecoModulos.map(m => `<button type="button" class="eco-modulo" onclick="abrirModuloEco('${m.id}')">
             <span>${m.icono} ${escaparHtml(m.titulo)}</span>
-            <small>${m.completado ? '✅ Completado' : `${m.minutos} min · +${m.bono} pts`}</small></button>`).join('')}
+            <small>${m.completado ? '✅ Completado' : `${m.minutos} min · +${m.bono} ${PTS}`}</small></button>`).join('')}
     </div>`;
 }
 
@@ -123,7 +141,7 @@ export function pintarTarjetaEco() {
         <div class="eco-tarjeta"><small>Consejo ${tarjetaActual + 1} de ${total}</small><p>${escaparHtml(m.tarjetas[tarjetaActual])}</p>
         <div class="calificacion-botones">
             ${tarjetaActual > 0 ? '<button type="button" class="secundario" onclick="tarjetaAnterior()">← Anterior</button>' : ''}
-            ${ultima ? `<button type="button" onclick="terminarModuloEco()">${m.completado ? 'Cerrar' : `✅ Terminar (+${m.bono} pts)`}</button>`
+            ${ultima ? `<button type="button" onclick="terminarModuloEco()">${m.completado ? 'Cerrar' : `✅ Terminar (+${m.bono} ${PTS})`}</button>`
                      : '<button type="button" onclick="tarjetaSiguiente()">Siguiente →</button>'}
         </div></div></div>`;
 }
@@ -138,7 +156,7 @@ export async function terminarModuloEco() {
     if (!m || m.completado) return;
     try {
         const r = await rpcEco('completar_modulo', { p_modulo_id: m.id });
-        if (r.nuevo) { lanzarConfeti(); ecoAvisar(`Completaste "${m.titulo}": +${r.puntos} EcoPuntos y una nueva insignia.`, 'eco-modulo-' + m.id); }
+        if (r.nuevo) { lanzarConfeti(); ecoAvisar(`Completaste "${m.titulo}": +${r.puntos} ${UNIDAD_ECO} y una nueva insignia.`, 'eco-modulo-' + m.id); }
     } catch (e) { mostrarToast(e.message || 'No se pudo registrar el módulo.'); }
     cargarEco();
 }
@@ -148,7 +166,7 @@ export async function recordarTriviaDiaria() {
     try {
         const t = await rpcEco('trivia_del_dia');
         if (t && t.disponible && !t.ya_respondida) {
-            registrarNovedadCampana({ id: 'trivia-' + fechaLocalISO(), tipo: 'ecopuntos', titulo: '⚡ Desafío del día', mensaje: 'Responde la trivia de hoy en Educación Ambiental y gana +20 EcoPuntos.' });
+            registrarNovedadCampana({ id: 'trivia-' + fechaLocalISO(), tipo: 'ecopuntos', titulo: '⚡ Desafío del día', mensaje: `Responde la trivia de hoy en Educación Ambiental y gana +20 ${UNIDAD_ECO}.` });
         }
     } catch (e) {}
 }
@@ -255,6 +273,7 @@ function htmlVencimiento(v) {
 export async function cargarAccionAmbiental(resumenPrevio) {
     const cont = document.getElementById('accionAmbiental');
     if (!cont) return;
+    if (!ECOPUNTOS_ACTIVO) return cargarArbolInicio(cont, resumenPrevio);
     if (!datosUsuarioApp().email) {
         cont.innerHTML = `<div class="aa-hero aa-invitado">
             <div class="aa-hero-titulo">🌱 Recicla y gana EcoPuntos</div>
@@ -313,10 +332,58 @@ export async function cargarAccionAmbiental(resumenPrevio) {
     }
 }
 
+// Versión de "Acción Ambiental" mientras EcoPuntos y CicloGo están en Próximamente
+async function cargarArbolInicio(cont, resumenPrevio) {
+    const proximamente = `<div class="aa-proximo">
+        <div><b>⭐ EcoPuntos y ♻️ entrega a recicladores</b> <span class="rp-insignia">Próximamente</span>
+        <p>Muy pronto reciclar con un reciclador verificado sumará EcoPuntos canjeables en comercios de tu barrio.</p></div>
+        <button type="button" class="aa-enlace" onclick="abrirEcoPuntosProximamente()">Saber más</button></div>`;
+    if (!datosUsuarioApp().email) {
+        cont.innerHTML = `<div class="aa-hero aa-invitado">
+            <div class="aa-hero-titulo">🌱 Aprende y haz crecer tu árbol</div>
+            <p>Inicia sesión, responde la trivia del día y completa módulos: cada acierto suma hojas 🍃.</p>
+            <button class="primary-btn" onclick="mostrarSeccion('educacion')">Ir a Educación Ambiental</button></div>${proximamente}`;
+        return;
+    }
+    try {
+        const r = resumenPrevio || await rpcEco('eco_resumen');
+        cont.innerHTML = htmlArbol(r, true) + proximamente +
+            `<button class="primary-btn" style="width:100%;" onclick="mostrarSeccion('educacion')">⚡ Trivia del día y Eco-Academia</button>`;
+    } catch (e) {
+        cont.innerHTML = '<p class="aviso-vacio">No se pudo cargar tu progreso. Verifica tu conexión.</p>';
+        registrarErrorApp('cargarArbolInicio', e);
+    }
+}
+
 /* ==========================================
    REGLAS RESUMIDAS DE ECOPUNTOS (ganar y canjear)
 ========================================== */
-export function abrirReglasEco() {
+// Valores vigentes de la política (los cambia el superadmin en el panel); si no cargan, se usan los de siempre
+const POLITICA_DEFECTO = {
+    parametros: { valor_cop: 10, anticipo_qr: 50, tope_recogida: 300, puntos_trivia: 20, vigencia_dias: 90, factor_humedo: 0.5, factor_contaminado: 0, kg_minimo_recogida: 0 },
+    tarifas: [['PET', 12], ['Aparatos y cables', 15], ['Chatarra / Metal', 8], ['Plástico (otros)', 8], ['Cartón', 6], ['Papel', 6], ['Textil', 6], ['Vidrio', 5]]
+        .map(([material, puntos_kg]) => ({ material, puntos_kg, activo: true }))
+};
+const ICONOS_MATERIAL = { pet: '♻️', aparatos: '🔌', chatarra: '🔩', plastico: '🧴', carton: '📦', papel: '📄', textil: '👕', vidrio: '🍾', aluminio: '🥫' };
+let politicaCache = null;
+export async function politicaEcoVigente() {
+    if (politicaCache && Date.now() - politicaCache.t < 10 * 60000) return politicaCache.d;
+    try {
+        const { data, error } = await supabaseClient.rpc('eco_politica_publica');
+        if (!error && data && Array.isArray(data.tarifas) && data.tarifas.length) {
+            politicaCache = { t: Date.now(), d: data };
+            return data;
+        }
+    } catch (e) { /* sin conexión: valores por defecto */ }
+    return POLITICA_DEFECTO;
+}
+
+export async function abrirReglasEco() {
+    if (!ECOPUNTOS_ACTIVO) { abrirEcoPuntosProximamente(); return; }
+    const pol = await politicaEcoVigente();
+    const P = { ...POLITICA_DEFECTO.parametros, ...(pol.parametros || {}) };
+    const pct = f => Math.round(Number(f) * 100) + '%';
+    const icono = m => { const n = String(m).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return Object.entries(ICONOS_MATERIAL).find(([k]) => n.includes(k))?.[1] || '♻️'; };
     let p = document.getElementById('panelReglasEco');
     if (!p) {
         p = document.createElement('div');
@@ -325,8 +392,7 @@ export function abrirReglasEco() {
         p.addEventListener('click', e => { if (e.target === p) cerrarReglasEco(); });
         document.body.appendChild(p);
     }
-    const tarifas = [['♻️', 'PET', 12], ['🔌', 'Aparatos y cables', 15], ['🔩', 'Chatarra / metal', 8], ['🧴', 'Plástico (otros)', 8],
-                     ['📦', 'Cartón', 6], ['📄', 'Papel', 6], ['👕', 'Textil', 6], ['🍾', 'Vidrio y otros', 5]];
+    const tarifas = (pol.tarifas || []).filter(t => t.activo !== false).map(t => [icono(t.material), escaparHtml(t.material), Number(t.puntos_kg)]);
     p.innerHTML = `<div class="panel-campana-caja vol-caja"><button type="button" class="vol-cerrar" onclick="cerrarReglasEco()">✕</button>
         <div class="vol">
             <div class="vol-cab"><span>♻️</span><h3>Recicla · Gana · Canjea</h3><p>Así funcionan tus EcoPuntos</p></div>
@@ -342,13 +408,14 @@ export function abrirReglasEco() {
                 <div class="vol-tarifas">${tarifas.map(t => `<div><span>${t[0]}</span><em>${t[1]}</em><b>${t[2]} pts/kg</b></div>`).join('')}</div>
                 <div class="vol-calidad">
                     <div style="background:#c8e6c9"><b>100%</b><small>limpio y seco</small></div>
-                    <div style="background:#fff3c4"><b>50%</b><small>húmedo</small></div>
-                    <div style="background:#ffcdd2"><b>0%</b><small>contaminado</small></div>
+                    <div style="background:#fff3c4"><b>${pct(P.factor_humedo)}</b><small>húmedo</small></div>
+                    <div style="background:#ffcdd2"><b>${pct(P.factor_contaminado)}</b><small>contaminado</small></div>
                 </div>
                 <ul>
-                    <li><b>+50 puntos</b> al escanear el carnet del reciclador.</li>
-                    <li>Los puntos por kilo se abonan cuando la báscula confirma el pesaje. Máximo <b>300</b> por recogida.</li>
-                    <li><b>⚡ Trivia del día +20</b> · <b>📚 Eco-Academia:</b> bono al terminar cada módulo.</li>
+                    <li><b>+${P.anticipo_qr} puntos</b> al escanear el carnet del reciclador (anticipo que se descuenta del pesaje).</li>
+                    <li>Los puntos por kilo se abonan cuando una báscula autorizada (ECA, bodega o báscula aliada) confirma el pesaje. Máximo <b>${P.tope_recogida}</b> por recogida.</li>
+                    ${Number(P.kg_minimo_recogida) > 0 ? `<li>Mínimo <b>${P.kg_minimo_recogida} kg</b> por recogida en casa.</li>` : ''}
+                    <li><b>⚡ Trivia del día +${P.puntos_trivia}</b> · <b>📚 Eco-Academia:</b> bono al terminar cada módulo.</li>
                 </ul>
             </div>
 
@@ -357,14 +424,14 @@ export function abrirReglasEco() {
                 <ul>
                     <li>Elige una oferta de <b>cualquier comercio aliado</b> y genera tu <b>QR</b> estando en la caja.</li>
                     <li><b>⏱️ El QR dura 60 segundos.</b> Los puntos se descuentan cuando el comercio lo escanea.</li>
-                    <li>Cada comercio define los puntos y la compra mínima. <b>1 punto = $10</b> de referencia.</li>
+                    <li>Cada comercio define los puntos y la compra mínima. <b>1 punto = $${Number(P.valor_cop).toLocaleString('es-CO')}</b> de referencia.</li>
                     <li>Los comercios participan voluntariamente; la plataforma no les paga.</li>
                 </ul>
             </div>
 
             <div class="vol-reglas">
-                <div class="vol-regla amarilla"><span>📅</span><p><b>Regla del mes</b><br>Siempre puedes acumular, pero para <b>canjear</b> debes completar <b>1 recogida al mes</b>: carnet verificado, entrega y pesaje confirmado en báscula.</p></div>
-                <div class="vol-regla naranja"><span>⏳</span><p><b>Vigencia de 90 días</b><br>Cada punto vence 90 días después de ganarlo (se gastan primero los más antiguos). Te avisamos 14 y 3 días antes.</p></div>
+                <div class="vol-regla amarilla"><span>📅</span><p><b>Regla del mes</b><br>Siempre puedes acumular, pero para <b>canjear</b> debes completar <b>1 recogida al mes</b>: carnet verificado, entrega y pesaje confirmado en una báscula autorizada.</p></div>
+                <div class="vol-regla naranja"><span>⏳</span><p><b>Vigencia de ${P.vigencia_dias} días</b><br>Cada punto vence ${P.vigencia_dias} días después de ganarlo (se gastan primero los más antiguos). Te avisamos 14 y 3 días antes.</p></div>
             </div>
 
             <p class="vol-pie">🛡️ Los puntos son personales: no se transfieren ni se venden. Si se detecta fraude, pueden anularse. Tu nivel no baja cuando vencen puntos.</p>

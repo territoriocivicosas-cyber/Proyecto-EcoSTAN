@@ -3,75 +3,147 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>EcoStan - Tu cuenta</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>EcoSTAN - Tu cuenta</title>
 <style>
-  body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f8f9fa;font-family:system-ui,-apple-system,sans-serif;padding:20px;box-sizing:border-box}
-  .card{background:#fff;border-radius:16px;box-shadow:0 4px 20px rgba(0,0,0,.06);padding:32px 24px;width:100%;max-width:400px;text-align:center}
-  h2{color:#1b4332;margin:8px 0 10px}p{color:#555;font-size:14px;line-height:1.5}
-  input{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:8px;box-sizing:border-box;font-size:15px;margin:6px 0}
-  button{width:100%;padding:13px;border:0;border-radius:8px;background:#1b4332;color:#fff;font-size:16px;font-weight:600;cursor:pointer;margin-top:10px}
-  button:disabled{opacity:.6}.ok{color:#1b4332}.err{color:#b91c1c}.ico{font-size:44px}
-  footer{margin-top:18px;font-size:11px;color:#888;text-align:center;line-height:1.4}
+  :root{--verde:#1b4332;--verde2:#2d6a4f;--claro:#e9f5ee}
+  body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(160deg,#f1f8f4,#f8f9fa);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px;box-sizing:border-box}
+  .card{background:#fff;border-radius:18px;box-shadow:0 6px 24px rgba(0,0,0,.07);padding:32px 24px;width:100%;max-width:420px;text-align:center}
+  .marca{font-weight:800;color:var(--verde);letter-spacing:.5px;margin-bottom:14px;font-size:15px}
+  h2{color:var(--verde);margin:8px 0 10px}p{color:#555;font-size:15px;line-height:1.55}
+  .ico{font-size:48px}
+  .bono{background:var(--claro);border:1px solid #b7dfc6;border-radius:14px;padding:14px;margin:16px 0;text-align:left}
+  .bono b{color:var(--verde);font-size:22px}
+  .pasos{text-align:left;font-size:14px;color:#444;padding-left:18px;line-height:1.6}
+  label{display:block;text-align:left;font-size:13px;font-weight:600;color:#333;margin-top:10px}
+  .campo{position:relative}
+  input{width:100%;padding:13px 44px 13px 12px;border:1px solid #d1d5db;border-radius:10px;box-sizing:border-box;font-size:16px;margin:6px 0}
+  .ver{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;font-size:18px;cursor:pointer;padding:8px;width:auto;margin:0;color:#555}
+  .fuerza{height:6px;border-radius:4px;background:#eee;overflow:hidden;margin:4px 0 2px}.fuerza i{display:block;height:100%;width:0;transition:.3s}
+  .ayuda{font-size:12px;color:#666;text-align:left;margin:2px 0 0}
+  button.prim{width:100%;padding:14px;border:0;border-radius:10px;background:var(--verde);color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-top:14px;min-height:48px}
+  button.prim:disabled{opacity:.6}
+  .err{color:#b91c1c;font-size:14px;min-height:1.2em}
+  footer{margin-top:18px;font-size:11px;color:#888;text-align:center;line-height:1.5}
+  footer a{color:#666}
 </style>
 </head>
 <body>
-<div class="card" id="caja"><div class="ico">⏳</div><h2>Un momento…</h2><p>Estamos verificando tu enlace.</p></div>
-<footer>© 2026 EcoStan - Territorio Cívico S.A.S. Todos los derechos reservados.</footer>
+<main class="card" id="caja" aria-live="polite"><div class="marca">♻️ EcoSTAN</div><div class="ico">⏳</div><h2>Un momento…</h2><p>Estamos verificando tu enlace.</p></main>
+<footer>© 2026 EcoSTAN · Territorio Cívico<br>¿Necesitas ayuda? <a href="mailto:territoriocivicosas@gmail.com">territoriocivicosas@gmail.com</a> · WhatsApp 314 577 3872</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-  // Mismo proyecto de EcoSTAN (la llave publishable es pública por diseño)
-  const db = supabase.createClient('https://afwlonmlxzwkmiumpsyt.supabase.co', 'sb_publishable_8C7CKRVixeJmD9BsnTJQ3A_aVzU-wey');
+  // Mismo proyecto de EcoSTAN (la llave publishable es pública por diseño; la seguridad la dan las políticas RLS)
+  const db = supabase.createClient('https://afwlonmlxzwkmiumpsyt.supabase.co', 'sb_publishable_8C7CKRVixeJmD9BsnTJQ3A_aVzU-wey',
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: true } });
+  const BONO = 20;
   const caja = document.getElementById('caja');
-  const pinta = (ico, titulo, texto, extra = '') => { caja.innerHTML = `<div class="ico">${ico}</div><h2>${titulo}</h2><p>${texto}</p>${extra}`; };
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pinta = (ico, titulo, texto, extra = '') => {
+    caja.innerHTML = `<div class="marca">♻️ EcoSTAN</div><div class="ico">${ico}</div><h2>${titulo}</h2><p>${texto}</p>${extra}`;
+  };
+
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
   const query = new URLSearchParams(location.search);
-  const tipo = hash.get('type') || query.get('type') || '';
+  const tipo = query.get('type') || hash.get('type') || '';
+  const tokenHash = query.get('token_hash');
+  // Se borra el token de la barra de direcciones (no debe quedar en el historial ni compartirse)
+  if (tokenHash) history.replaceState(null, '', location.pathname);   // los enlaces con # los limpia supabase-js
+
   let mostrado = false;
 
-  const errorEnlace = hash.get('error_description') || query.get('error_description');
-  if (errorEnlace) {
+  function cuentaActivada() {
     mostrado = true;
-    pinta('⚠️', 'Enlace no válido', /expired|invalid/i.test(errorEnlace)
-      ? 'Este enlace ya venció o ya se usó. Vuelve a la app y pide uno nuevo.' : errorEnlace.replace(/\+/g, ' '));
+    pinta('🌱', '¡Tu cuenta está lista!', 'Te damos la bienvenida a EcoSTAN, la app para cuidar y mejorar tu ciudad.',
+      `<div class="bono">🎁 <b>${BONO} EcoPuntos de bienvenida</b><br><span style="font-size:14px;color:#2d4a3a;">Quedan guardados en tu cuenta. Podrás usarlos cuando lancemos el programa EcoPuntos (próximamente).</span></div>
+       <ol class="pasos"><li>Vuelve a la app de EcoSTAN e inicia sesión con tu correo y la contraseña que acabas de crear.</li><li>Completa tus datos personales en el menú.</li><li>Entra a Educación Ambiental, responde la trivia del día y haz crecer tu árbol 🌳.</li><li>Reporta lo que veas en tu barrio para una ciudad más limpia.</li></ol>`);
+    db.auth.signOut().catch(() => {});
   }
 
-  function formNuevaClave() {
+  function enlaceInvalido(detalle) {
     mostrado = true;
-    pinta('🔒', 'Crea tu nueva contraseña', 'Escribe una contraseña de mínimo 8 caracteres.',
-      `<input type="password" id="p1" placeholder="Nueva contraseña" minlength="8">
-       <input type="password" id="p2" placeholder="Repite la contraseña" minlength="8">
-       <button id="bGuardar">Guardar contraseña</button><p id="msg" class="err"></p>`);
-    document.getElementById('bGuardar').onclick = async () => {
-      const a = p1.value, b = p2.value, m = document.getElementById('msg');
+    pinta('⚠️', 'Enlace no válido', /expired|invalid|otp/i.test(detalle || '')
+      ? 'Este enlace ya venció o ya se usó. Vuelve a la app y pide uno nuevo (activación o recuperación de contraseña).'
+      : 'No pudimos verificar el enlace. Vuelve a la app y pide uno nuevo.');
+  }
+
+  function fuerza(p) {
+    let n = 0;
+    if (p.length >= 8) n++; if (p.length >= 12) n++;
+    if (/[A-Z]/.test(p) && /[a-z]/.test(p)) n++; if (/\d/.test(p)) n++; if (/[^A-Za-z0-9]/.test(p)) n++;
+    return n;
+  }
+
+  function formNuevaClave(crear) {
+    mostrado = true;
+    pinta(crear ? '👋' : '🔒', crear ? '¡Bienvenido a EcoSTAN! Crea tu contraseña' : 'Crea tu nueva contraseña',
+      (crear ? 'Tu correo quedó verificado. Ahora crea la contraseña con la que vas a entrar a la app. ' : '') + 'Usa mínimo 8 caracteres, con letras y números. No uses la misma de otras cuentas.',
+      `<label for="p1">Nueva contraseña</label>
+       <div class="campo"><input type="password" id="p1" autocomplete="new-password" minlength="8"><button type="button" class="ver" data-ver="p1" aria-label="Mostrar contraseña">👁️</button></div>
+       <div class="fuerza"><i id="barra"></i></div><p class="ayuda" id="txtFuerza">&nbsp;</p>
+       <label for="p2">Repite la contraseña</label>
+       <div class="campo"><input type="password" id="p2" autocomplete="new-password" minlength="8"><button type="button" class="ver" data-ver="p2" aria-label="Mostrar contraseña">👁️</button></div>
+       <button class="prim" id="bGuardar">Guardar contraseña</button><p id="msg" class="err"></p>`);
+    document.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => {
+      const i = document.getElementById(b.dataset.ver); i.type = i.type === 'password' ? 'text' : 'password';
+    });
+    const p1 = document.getElementById('p1'), p2 = document.getElementById('p2'), m = document.getElementById('msg'), bG = document.getElementById('bGuardar');
+    p1.oninput = () => {
+      const n = fuerza(p1.value), colores = ['#ef4444', '#ef4444', '#f59e0b', '#eab308', '#22c55e', '#15803d'];
+      const barra = document.getElementById('barra'); barra.style.width = (n * 20) + '%'; barra.style.background = colores[n];
+      document.getElementById('txtFuerza').textContent = p1.value ? ['Muy débil', 'Débil', 'Regular', 'Buena', 'Fuerte', 'Muy fuerte'][n] : ' ';
+    };
+    bG.onclick = async () => {
+      const a = p1.value, b = p2.value;
       if (a.length < 8) { m.textContent = 'Mínimo 8 caracteres.'; return; }
+      if (!/[A-Za-z]/.test(a) || !/\d/.test(a)) { m.textContent = 'Usa letras y números.'; return; }
       if (a !== b) { m.textContent = 'Las contraseñas no coinciden.'; return; }
-      bGuardar.disabled = true;
-      const { error } = await db.auth.updateUser({ password: a });
-      if (error) { m.textContent = error.message; bGuardar.disabled = false; return; }
-      await db.auth.signOut();
-      pinta('✅', '¡Contraseña actualizada!', 'Ya puedes volver a la app de EcoStan e iniciar sesión con tu nueva contraseña.');
+      bG.disabled = true; m.textContent = '';
+      const { error } = await db.auth.updateUser({ password: a, data: { clave_creada: true } });
+      if (error) {
+        m.textContent = /same|different/i.test(error.message) ? 'La nueva contraseña debe ser distinta a la anterior.'
+          : /weak|pwned|leaked/i.test(error.message) ? 'Esa contraseña es muy común o apareció en filtraciones. Elige otra.'
+          : 'No se pudo guardar: ' + error.message;
+        bG.disabled = false; return;
+      }
+      if (crear) { cuentaActivada(); return; }
+      await db.auth.signOut().catch(() => {});
+      pinta('✅', '¡Contraseña actualizada!', 'Ya puedes volver a la app de EcoSTAN e iniciar sesión con tu nueva contraseña.');
     };
   }
 
-  db.auth.onAuthStateChange((evento) => {
-    if (mostrado) return;
-    if (evento === 'PASSWORD_RECOVERY') formNuevaClave();
-    else if (evento === 'SIGNED_IN' && tipo !== 'recovery') {
-      mostrado = true;
-      pinta('🌱', '¡Cuenta activada!', 'Te damos la bienvenida a EcoStan. Vuelve a la app e inicia sesión para empezar a ganar EcoPuntos.');
-      db.auth.signOut();
-    }
-  });
+  (async () => {
+    const errorEnlace = query.get('error_description') || hash.get('error_description');
+    if (errorEnlace) { enlaceInvalido(errorEnlace); return; }
 
-  // Si el evento ya pasó antes de registrar el listener
-  setTimeout(async () => {
-    if (mostrado) return;
-    const { data } = await db.auth.getSession();
-    if (data.session && tipo === 'recovery') formNuevaClave();
-    else if (data.session) { mostrado = true; pinta('🌱', '¡Cuenta activada!', 'Vuelve a la app e inicia sesión.'); db.auth.signOut(); }
-    else pinta('ℹ️', 'Enlace no reconocido', 'Abre este enlace desde el correo que te enviamos, o pide uno nuevo en la app.');
-  }, 2500);
+    // Enlaces nuevos (token_hash): el correo no se "gasta" si un antivirus abre el enlace antes que la persona
+    if (tokenHash) {
+      // signup y magiclink (registro sin contraseña) se verifican como 'email' y piden crear la contraseña
+      const t = tipo === 'recovery' ? 'recovery' : (tipo === 'email_change' ? 'email_change' : (tipo === 'invite' ? 'invite' : 'email'));
+      const { error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: t });
+      if (error) { enlaceInvalido(error.message); return; }
+      if (t === 'recovery') formNuevaClave(false);
+      else if (t === 'email_change') { mostrado = true; pinta('✅', 'Correo actualizado', 'Ya puedes iniciar sesión en la app con tu nuevo correo.'); db.auth.signOut().catch(() => {}); }
+      else formNuevaClave(true);
+      return;
+    }
+
+    // Enlaces antiguos (tokens en el #): los procesa supabase-js
+    db.auth.onAuthStateChange((evento) => {
+      if (mostrado) return;
+      if (evento === 'PASSWORD_RECOVERY') formNuevaClave(false);
+      else if (evento === 'SIGNED_IN' && tipo !== 'recovery') formNuevaClave(true);
+    });
+    setTimeout(async () => {
+      if (mostrado) return;
+      const { data } = await db.auth.getSession();
+      if (data.session && tipo === 'recovery') formNuevaClave(false);
+      else if (data.session) formNuevaClave(true);
+      else pinta('ℹ️', 'Enlace no reconocido', 'Abre este enlace desde el correo que te enviamos, o pide uno nuevo en la app.');
+    }, 2500);
+  })();
 </script>
 </body>
 </html>

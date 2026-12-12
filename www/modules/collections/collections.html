@@ -15,13 +15,15 @@
     </div>
 
     <div class="quick-actions-grid" style="grid-template-columns: 1fr; gap: 15px; margin-top: 20px;">
-        <button class="quick-card" onclick="mostrarSeccion('reporte-reciclaje-ciclogo')" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
+        <!-- Bloqueada por ahora: recicladores-proximamente.js abre "Saber más" / "Quiero participar" -->
+        <button class="quick-card rp-bloqueada" onclick="mostrarSeccion('reporte-reciclaje-ciclogo')" aria-label="Entregar a Recicladores: próximamente" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
             <div>
-                <h3 style="margin: 0; color: var(--primario);">Entregar a Recicladores</h3>
-                <p style="margin: 5px 0 0 0; color: var(--texto-secundario); font-size: 0.9rem;">Cartón, plástico, ropa, metales o aparatos pequeños: recicladores verificados (CicloGo) pasan por ellos.</p>
+                <h3 style="margin: 0; color: var(--primario);">Entregar a Recicladores <span class="rp-insignia">Próximamente</span></h3>
+                <p style="margin: 5px 0 0 0; color: var(--texto-secundario); font-size: 0.9rem;">Cartón, plástico, ropa, metales o aparatos pequeños: recicladores verificados (CicloGo) pasarán por ellos. Toca para saber más.</p>
             </div>
         </button>
 
+        <button class="quick-card" onclick="mostrarSeccion('reporte-retirar-residuo')" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
             <div>
                 <h3 style="margin: 0; color: var(--primario);">Necesito retirar un residuo</h3>
                 <p style="margin: 5px 0 0 0; color: var(--texto-secundario); font-size: 0.9rem;">Solicita el retiro de muebles, electrodomésticos, escombros, podas, llantas y otros voluminosos.</p>
@@ -78,7 +80,7 @@
                 <option value="Llantas usadas">Llantas usadas (neumáticos de carro o moto)</option>
                 <option value="Basura ordinaria o inservibles rotos">Basura ordinaria o inservibles rotos (trapos viejos, ropa completamente rota, objetos mixtos)</option>
             </select>
-            <small style="color: var(--texto-secundario); display: block; margin-top: 4px;">¿Cartón, plástico, ropa en buen estado, metales o aparatos pequeños? Usa la opción "Entregar a Recicladores".</small>
+            <small style="color: var(--texto-secundario); display: block; margin-top: 4px;">¿Cartón, plástico, ropa en buen estado, metales o aparatos pequeños? Muy pronto podrás entregarlos a recicladores desde la opción "Entregar a Recicladores".</small>
         </div>
 
         <div style="margin-bottom: 15px;">
@@ -351,43 +353,7 @@
     </form>
 </section>
 
-<!-- FORMULARIO 3: CIUDADANÍA ACTIVA -->
-<section id="reporte-ciudadania-activa" class="seccion" data-slot-destino="secciones">
-    <div class="section-title">
-        <div>
-            <h2>Ciudadanía Activa</h2>
-            <p>Propuestas y participación comunitaria.</p>
-        </div>
-        <button class="secondary-btn" onclick="volverAtras('menu-crear-reporte')">← Volver</button>
-    </div>
-
-    <form onsubmit="enviarReporteSupabase(event, 'Ciudadanía Activa')" style="background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
-        <div style="margin-bottom: 15px;">
-            <label style="display: block; margin-bottom: 5px; font-weight: bold; color: var(--primario);">Título o Nombre de la propuesta:</label>
-            <input type="text" id="nombreCiudadania" placeholder="Ej: Jornada de limpieza comunitaria" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--borde);">
-        </div>
-
-        <div style="margin-bottom: 15px;">
-            <label style="display: block; margin-bottom: 5px; font-weight: bold; color: var(--primario);">Tipo de propuesta:</label>
-            <select id="subtipoCiudadania" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--borde);">
-                <option value="">Seleccione...</option>
-                <option value="Proponer una idea">Proponer una idea</option>
-                <option value="Mejorar mi barrio">Mejorar mi barrio</option>
-                <option value="Propuesta ambiental">Propuesta ambiental</option>
-                <option value="Propuesta de movilidad">Propuesta de movilidad</option>
-                <option value="Propuesta de accesibilidad">Propuesta de accesibilidad</option>
-                <option value="Otra sugerencia">Otra sugerencia</option>
-            </select>
-        </div>
-
-        <div style="margin-bottom: 15px;">
-            <label style="display: block; margin-bottom: 5px; font-weight: bold; color: var(--primario);">Detalle de la propuesta:</label>
-            <textarea id="detalleCiudadania" rows="4" placeholder="Describe tu iniciativa o propuesta..." required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--borde);"></textarea>
-        </div>
-
-        <button type="submit" class="primary-btn" style="width: 100%; padding: 12px; font-weight: bold; cursor: pointer;">Enviar Propuesta Ciudadana</button>
-    </form>
-</section>
+<!-- FORMULARIO 3: CIUDADANÍA ACTIVA → ahora vive en modules/ciudadania/ciudadania.html -->
 
 <!-- MIS REPORTES -->
 <section id="mis-reportes" class="seccion" data-slot-destino="secciones">

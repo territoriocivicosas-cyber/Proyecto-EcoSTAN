@@ -46,7 +46,7 @@ export function crearTerritorios(ctx) {
     }
     async function barriosDe(mun) {
         if (geoCache[mun]) return geoCache[mun];
-        const { data } = await db.from('barrios_geo').select('barrio,comuna_nombre').eq('municipio', mun).order('barrio');
+        const { data } = await db.from('barrios_geo').select('barrio,comuna_nombre').eq('municipio', mun).not('oculto', 'is', true).order('barrio');
         return (geoCache[mun] = data || []);
     }
 

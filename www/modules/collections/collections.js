@@ -13,6 +13,8 @@ import {
     ubicacionReciclajeConfirmada, mostrarMapaDetalle, refrescarMapaDetalle
 } from '../map_routing/map.js';
 import { htmlBotonQR } from '../rewards/rewards.js';
+import { mostrarPlanBReciclaje, HORAS_PLAN_B } from './planb-reciclaje.js';
+import './recicladores-proximamente.js';   // bloquea "Entregar a recicladores" (Próximamente)
 
 // Paginación del listado y bloqueos de doble envío
 const REPORTES_POR_PAGINA = 10;
@@ -214,8 +216,7 @@ function tarjetaReporte(rep, miEmail) {
                 colorEstado = '#2e7d32';
             }
 
-            const emailRep = (rep.usuario_email || '').trim().toLowerCase();
-            const esPropio = (miEmail && emailRep && miEmail === emailRep);
+            const esPropio = rep.es_mio === true;   // lo calcula el servidor: la app ya no recibe correos de otras personas
             const etiquetaCreador = esPropio ? '👤 Creada por ti' : '👥 Creada por otros';
             const colorCreador = esPropio ? '#2e7d32' : '#666';
 
@@ -268,19 +269,14 @@ async function cargarReportes(reiniciar) {
 
     cargandoReportes = true;
     try {
-        const camposBase = 'id, created_at, codigo, nombre_reporte, estado, usuario_email';
-        const respuestas = await Promise.all(TABLAS_REPORTES.map(t => {
-            let q = supabaseClient.from(t.tabla).select(`${camposBase}, ${t.extra}`).order('created_at', { ascending: false }).limit(REPORTES_POR_PAGINA);
-            if (cursorReportes) q = q.lt('created_at', cursorReportes);
-            return q;
-        }));
-
-        const unidos = [];
-        respuestas.forEach((res, i) => {
-            const t = TABLAS_REPORTES[i];
-            (res.data || []).forEach(r => unidos.push({ ...r, origenTabla: t.tabla, categoriaNombre: t.categoriaNombre, icono: t.icono }));
+        // El servidor devuelve los reportes sin datos personales y marca cuáles son míos (es_mio)
+        const { data: filas, error } = await supabaseClient.rpc('eco_reportes_listado', { p_antes: cursorReportes, p_limite: REPORTES_POR_PAGINA });
+        if (error) throw error;
+        const porTabla = Object.fromEntries(TABLAS_REPORTES.map(t => [t.tabla, t]));
+        const unidos = (filas || []).map(r => {
+            const t = porTabla[r.origenTabla] || {};
+            return { ...r, categoriaNombre: t.categoriaNombre || 'Reporte', icono: t.icono || '📌' };
         });
-        unidos.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
         const pagina = unidos.slice(0, REPORTES_POR_PAGINA);
 
         if (pagina.length === 0 && !cursorReportes) {
@@ -334,41 +330,6 @@ function textoUbicacionReporte(rep) {
     return mun && mun !== MUNICIPIO_NO_DETERMINADO ? `${mun}, Santander` : 'Ubicación registrada por GPS';
 }
 
-function enviarMensajesAutomaticosReporte(idCreado, tablaOrigen, categoriaReporte, codigoReporte, extra) {
-    const fechaHora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const numero = codigoReporte || idCreado;
-
-    const esReciclable = tablaOrigen === 'reportes_reciclaje';
-    const esRetiro = tablaOrigen === 'reportes_retiro';
-    const zona = (extra && extra.municipio) ? `${extra.municipio} / Área Metropolitana` : 'tu zona / Área Metropolitana';
-
-    const msgReciclaje =
-        `[Sistema - EcoSTAN] ¡Hola! Tu solicitud #${numero} de entrega a recicladores (${(extra && extra.tipoResiduo) || 'material reciclable'}) ha sido publicada con éxito en la red CicloGo de economía circular de ${zona}.\n\n` +
-        `♻️ ¿Qué sigue ahora? Tu reporte ya es visible en tiempo real para los recicladores formales y verificados de la zona. ` +
-        `En cuanto uno de ellos acepte el servicio, te notificaremos por este medio su nombre, su vehículo y el tiempo estimado de llegada ` +
-        `para la recolección gratuita en tu puerta.\n\n` +
-        `¡Gracias por separar en la fuente y darle una nueva vida a tus residuos!`;
-
-    const msgRetiro =
-        `Hola, tu solicitud #${numero} de retiro de residuos (${(extra && extra.tipoResiduo) || 'residuo'}) ha sido registrada.\n\n` +
-        `🚛 ¿Qué sigue ahora? Tu solicitud fue enviada a la entidad encargada del servicio de aseo en ${(extra && extra.municipio) || 'tu municipio'} para su programación. ` +
-        `Te avisaremos por este medio cuando sea atendida.\n\nGracias por ayudarnos a mantener la ciudad limpia.`;
-
-    const msgInstitucional = esReciclable ? msgReciclaje : esRetiro ? msgRetiro :
-        `Hola, tu reporte #${numero} ha sido recibido en nuestro sistema de veeduría y gestión comunitaria.\n\n` +
-        `ℹ️ ¿Qué pasa ahora? Tu reporte no se queda en el olvido. Lo estamos agrupando en el Expediente Semanal de la Comuna/Barrio ` +
-        `para radicar una petición formal (PQRSD) ante la entidad competente (Alcaldía de Bucaramanga / EMAB / Policía Ambiental). ` +
-        `Te avisaremos tan pronto tengamos el número de radicado oficial.\n\n` +
-        `¡Gracias por proteger el espacio público de nuestra ciudad!`;
-
-    supabaseClient.from('chat_reportes').insert([
-        { reporte_id: idCreado, tabla_origen: tablaOrigen, mensaje: msgInstitucional, emisor: 'institucion', hora: fechaHora }
-    ]).then(({ error }) => {
-        if (error) console.warn("Error enviando mensaje automático:", error);
-    }).catch(e => {
-        console.warn("Error enviando mensaje automático:", e);
-    });
-}
 
 /* ==========================================
    ENVIAR NUEVO REPORTE
@@ -528,10 +489,8 @@ export async function enviarReporteSupabase(event, categoriaReporte) {
             .select();
         if (error) throw error;
 
+        // El mensaje automático del chat lo crea la base de datos al guardar el reporte
         const idCreado = (data && data.length > 0) ? data[0].id : null;
-        if (idCreado) {
-            enviarMensajesAutomaticosReporte(idCreado, armado.tabla, categoriaReporte, codigoAuto, armado.extraChat || {});
-        }
 
         mostrarToast("¡Reporte enviado con éxito!");
         event.target.reset();
@@ -552,17 +511,14 @@ export async function abrirDetalleSolicitud(id, tablaOrigen) {
     if (!supabaseClient) return;
 
     try {
-        const { data, error } = await supabaseClient.from(tablaOrigen).select('*').eq('id', id).single();
+        const { data, error } = await supabaseClient.rpc('eco_reporte_detalle', { p_tabla: tablaOrigen, p_id: String(id) });
         if (error || !data) throw new Error("No se pudo cargar el reporte.");
 
         estado.reporteSeleccionado = { ...data, tablaOrigen };
 
         mostrarSeccion('detalle-solicitud', true);
 
-        const emailUsuarioActual = emailUsuarioApp();
-
-        const emailReporte = (data.usuario_email || '').trim().toLowerCase();
-        const esMiReporte = (emailUsuarioActual && emailReporte && emailUsuarioActual === emailReporte);
+        const esMiReporte = data.es_mio === true;
 
         const btnChatTab = document.getElementById('tabBtnChat');
         if (btnChatTab) {
@@ -610,6 +566,9 @@ export async function abrirDetalleSolicitud(id, tablaOrigen) {
         if (esMiReporte) {
             cargarMensajesChat();
         }
+
+        // Plan B: si nadie acepta la entrega a recicladores en 24 h, se muestran otras opciones
+        mostrarPlanBReciclaje(tablaOrigen === 'reportes_reciclaje' ? data : null, esMiReporte);
 
     } catch (err) {
         registrarErrorApp('abrirDetalleSolicitud', err);

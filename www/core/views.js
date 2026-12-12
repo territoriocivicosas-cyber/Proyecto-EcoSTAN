@@ -16,6 +16,7 @@ export const VISTAS = [
     'modules/banners/banners.html',
     'modules/map_routing/map.html',
     'modules/collections/collections.html',
+    'modules/ciudadania/ciudadania.html',
     'modules/education/education.html',
     'modules/rewards/rewards.html'
 ];

@@ -4,9 +4,10 @@
    perfil, políticas, compartir y cierre de sesión. Toda la lógica de negocio vive en /modules.
    home.html debe cargarlo como módulo:  <script type="module" src="app.js"></script>
 ========================================== */
-import { datosUsuarioApp, estaLogueado, exigirLogin, irALogin, guardarPerfilUsuario, actualizarPasswordUsuario, cerrarSesionGlobal } from './core/authService.js';
+import { datosUsuarioApp, estaLogueado, exigirLogin, irALogin, guardarPerfilUsuario, leerPerfilUsuario, actualizarPasswordUsuario, cerrarSesionGlobal } from './core/authService.js';
 import { alDOMListo, iniciarRegistroErrores, mostrarToast, registrarErrorApp } from './core/utils.js';
 import { cargarVistas } from './core/views.js';
+import { supabaseClient } from './core/supabaseClient.js';
 import { cerrarMenu, mostrarSeccion, iniciarNavegacion, verificarEstadoUsuarioSidebar } from './core/navigation.js';
 import {
     cargarConfigAlertasApp, cargarNotificacionesServidor, escucharAlertasGeneralesYChat, escucharNotificacionesServidor,
@@ -14,6 +15,7 @@ import {
 } from './core/notifications.js';
 import { iniciarMapa, obtenerUbicacionGPS } from './modules/map_routing/map.js';
 import { iniciarColecciones } from './modules/collections/collections.js';
+import { iniciarCiudadania } from './modules/ciudadania/ciudadania.js';
 import { iniciarBanners } from './modules/banners/banners.js';
 import { iniciarEducacion, recordarTriviaDiaria } from './modules/education/education.js';
 import { sincronizarEcopuntosNovedades } from './modules/rewards/rewards.js';
@@ -41,7 +43,112 @@ function abrirSeccionPerfil(seccionPerfil) {
         poner('perfilEdad', usuario.edad);
         poner('perfilBarrio', usuario.barrio);
         poner('perfilMunicipio', usuario.municipio);
+        pintarDiscapacidad(usuario);
+        autorizacionMenor = null;
+        alternarBloqueMenor();
+        // Si el perfil se llenó en otro celular, se trae de Supabase
+        leerPerfilUsuario().then(p => {
+            if (!p) return;
+            ['edad', 'barrio', 'municipio'].forEach(k => { if (!usuario[k] && p[k]) poner('perfil' + k[0].toUpperCase() + k.slice(1), p[k]); });
+            pintarDiscapacidad(p);
+            autorizacionMenor = p.autorizacion_responsable_at ? p : null;
+            alternarBloqueMenor();
+        });
     }
+}
+
+/* ---------- Menores de 18: autorización del responsable (código al correo, Edge Function autorizacion-menor) ---------- */
+let autorizacionMenor = null;   // fila con nombre_responsable, correo_responsable y autorizacion_responsable_at
+
+const esMenorEnFormulario = () => {
+    const edad = parseInt(document.getElementById('perfilEdad')?.value, 10);
+    return edad > 0 && edad < 18;
+};
+const ocultarCorreo = c => String(c || '').replace(/^(.{2}).*(@.*)$/, '$1•••$2');
+
+function alternarBloqueMenor() {
+    const bloque = document.getElementById('perfilBloqueMenor');
+    if (!bloque) return;
+    bloque.style.display = esMenorEnFormulario() ? 'block' : 'none';
+    const ok = document.getElementById('menorAutorizado'), pend = document.getElementById('menorPendiente');
+    if (autorizacionMenor) {
+        ok.style.display = 'block'; pend.style.display = 'none';
+        ok.textContent = `✅ Autorizado por ${autorizacionMenor.nombre_responsable} (${ocultarCorreo(autorizacionMenor.correo_responsable)}) el ${new Date(autorizacionMenor.autorizacion_responsable_at).toLocaleDateString('es-CO')}.`;
+    } else {
+        ok.style.display = 'none'; pend.style.display = 'block';
+    }
+}
+
+async function llamarAutorizacion(cuerpo) {
+    const { data, error } = await supabaseClient.functions.invoke('autorizacion-menor', { body: cuerpo });
+    if (error) {
+        let msg = 'No se pudo completar. Revisa tu conexión.';
+        try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch (e) {}
+        throw new Error(msg);
+    }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+}
+
+async function enviarCodigoResponsable() {
+    const v = id => (document.getElementById(id)?.value || '').trim();
+    const btn = document.getElementById('menorBtnEnviar');
+    if (v('menorNombreResp').length < 3) { mostrarToast('Escribe el nombre completo del responsable.'); return; }
+    if (!v('menorParentesco')) { mostrarToast('Elige el parentesco.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v('menorCorreoResp'))) { mostrarToast('Escribe un correo válido del responsable.'); return; }
+    btn.disabled = true; btn.textContent = 'Enviando...';
+    try {
+        await llamarAutorizacion({ accion: 'enviar', nombre: v('menorNombreResp'), parentesco: v('menorParentesco'), correo: v('menorCorreoResp').toLowerCase() });
+        document.getElementById('menorBloqueCodigo').style.display = 'block';
+        document.getElementById('menorCodigo').focus();
+        mostrarToast('Enviamos el código al correo de tu responsable.');
+        btn.textContent = '📩 Volver a enviar el código';
+    } catch (e) {
+        mostrarToast(e.message);
+        btn.textContent = '📩 Enviar código a su correo';
+    } finally { btn.disabled = false; }
+}
+
+async function verificarCodigoResponsable() {
+    const btn = document.getElementById('menorBtnVerificar');
+    const codigo = (document.getElementById('menorCodigo')?.value || '').replace(/\D/g, '');
+    if (codigo.length !== 6) { mostrarToast('El código tiene 6 números.'); return; }
+    btn.disabled = true;
+    try {
+        const r = await llamarAutorizacion({ accion: 'verificar', codigo });
+        autorizacionMenor = { nombre_responsable: r.nombre_responsable, correo_responsable: r.correo_responsable, autorizacion_responsable_at: r.autorizado_at };
+        alternarBloqueMenor();
+        mostrarToast('¡Listo! Tu responsable te autorizó. Ya puedes guardar tus datos.');
+    } catch (e) { mostrarToast(e.message); }
+    finally { btn.disabled = false; }
+}
+
+/* ---------- Población con discapacidad (dato sensible: opcional y con autorización expresa) ---------- */
+function pintarDiscapacidad(p) {
+    const sel = document.getElementById('perfilDiscapacidad');
+    if (!sel) return;
+    sel.value = (p.discapacidad === 'si' || p.discapacidad === 'no') ? p.discapacidad : '';
+    const tipos = Array.isArray(p.tipos_discapacidad) ? p.tipos_discapacidad : [];
+    document.querySelectorAll('#perfilTiposDiscapacidad input').forEach(c => { c.checked = tipos.includes(c.value); });
+    const aut = document.getElementById('perfilAutorizaSensible');
+    if (aut) aut.checked = !!p.autoriza_dato_sensible;
+    alternarCamposDiscapacidad();
+}
+
+function alternarCamposDiscapacidad() {
+    const si = document.getElementById('perfilDiscapacidad')?.value === 'si';
+    const bloque = document.getElementById('perfilBloqueDiscapacidad');
+    if (bloque) bloque.style.display = si ? 'block' : 'none';
+}
+
+// Devuelve los campos a guardar, o null si falta algo (con aviso al usuario)
+function leerDiscapacidad() {
+    const valor = document.getElementById('perfilDiscapacidad')?.value || '';
+    if (valor !== 'si') return { discapacidad: valor || null, tipos_discapacidad: null, autoriza_dato_sensible: false };
+    const tipos = [...document.querySelectorAll('#perfilTiposDiscapacidad input:checked')].map(c => c.value);
+    if (!tipos.length) { mostrarToast('Marca al menos un tipo de discapacidad, o elige "Prefiero no responder".'); return null; }
+    if (!document.getElementById('perfilAutorizaSensible')?.checked) { mostrarToast('Para guardar este dato necesitamos tu autorización. Si no quieres darla, elige "Prefiero no responder".'); return null; }
+    return { discapacidad: 'si', tipos_discapacidad: tipos, autoriza_dato_sensible: true };
 }
 
 function manejarClickHeaderPerfil() {
@@ -55,7 +162,15 @@ async function guardarDatosPersonales(event) {
     event.preventDefault();
     const valor = id => document.getElementById(id)?.value;
 
+    if (esMenorEnFormulario() && !autorizacionMenor) {
+        mostrarToast('Como eres menor de 18 años, primero necesitas la autorización de tu padre, madre o responsable.');
+        document.getElementById('perfilBloqueMenor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+    }
+    const discapacidad = leerDiscapacidad();
+    if (!discapacidad) return;
     const usuario = datosUsuarioApp();
+    Object.assign(usuario, discapacidad);
     usuario.nombre = valor('perfilNombre') || '';
     usuario.edad = document.getElementById('perfilEdad') ? parseInt(valor('perfilEdad')) : null;
     usuario.barrio = (valor('perfilBarrio') || '').trim();
@@ -162,6 +277,7 @@ alDOMListo(async () => {
     iniciarMapa();
     iniciarBanners();
     iniciarColecciones();
+    iniciarCiudadania();
     iniciarEducacion();
 
     escucharAlertasGeneralesYChat();
@@ -181,5 +297,6 @@ alDOMListo(async () => {
 // Funciones que home.html invoca desde atributos onclick/onsubmit
 Object.assign(window, {
     intentarAccesoPerfil, manejarClickHeaderPerfil, guardarDatosPersonales, actualizarPassword,
-    cerrarSesionApp, intentarCrearReporte, compartirApp, aceptarPoliticasPrimeraVez
+    cerrarSesionApp, intentarCrearReporte, compartirApp, aceptarPoliticasPrimeraVez, alternarCamposDiscapacidad,
+    alternarBloqueMenor, enviarCodigoResponsable, verificarCodigoResponsable
 });
