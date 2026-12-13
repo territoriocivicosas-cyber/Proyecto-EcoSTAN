@@ -234,6 +234,18 @@ function cambiarBandeja() {
     cargarDatosBandeja();
 }
 
+// Población con discapacidad (dato sensible: los tipos solo se muestran si la persona lo autorizó)
+const TIPOS_DISCAPACIDAD = { fisica: 'Física', visual: 'Visual', auditiva: 'Auditiva', sordoceguera: 'Sordoceguera', intelectual: 'Intelectual', psicosocial: 'Psicosocial (mental)', multiple: 'Múltiple', otra: 'Otra' };
+function tiposDiscapacidad(u) {
+    if (u.discapacidad !== 'si' || !u.autoriza_dato_sensible || !Array.isArray(u.tipos_discapacidad)) return '';
+    return u.tipos_discapacidad.map(t => TIPOS_DISCAPACIDAD[t] || t).join(', ');
+}
+function textoDiscapacidad(u, soloRespuesta) {
+    if (u.discapacidad === 'si') { const t = tiposDiscapacidad(u); return soloRespuesta || !t ? 'Sí' : 'Sí · ' + t; }
+    if (u.discapacidad === 'no') return 'No';
+    return soloRespuesta ? 'No respondió' : '---';
+}
+
 async function cargarDatosBandeja() {
     const tabla = document.getElementById('selectBandeja').value;
     const panelBanners = document.getElementById('panelGestionBanners');
@@ -540,7 +552,7 @@ function renderizarTabla() {
     } else if (tabla === 'reportes_ciudadania') {
         encabezado.innerHTML = `<th>Código / Fecha</th><th>Tipo Propuesta</th><th>Detalle</th><th>Estado Actual</th><th>Cambiar Estado</th><th>Acciones</th>`;
     } else if (tabla === 'usuarios_registrados') {
-        encabezado.innerHTML = `<th>Fecha Registro</th><th>Nombre Completo</th><th>Correo Electrónico</th><th>Edad</th><th>Municipio</th><th>Barrio de Residencia</th>`;
+        encabezado.innerHTML = `<th>Fecha Registro</th><th>Nombre Completo</th><th>Correo Electrónico</th><th>Edad</th><th>Municipio</th><th>Barrio de Residencia</th><th>Discapacidad</th>`;
     } else if (tabla === 'usuarios_bloqueados') {
         encabezado.innerHTML = `<th>Fecha de Bloqueo</th><th>Correo Electrónico</th><th>Motivo</th><th>Acciones</th>`;
     }
@@ -562,6 +574,7 @@ function renderizarTabla() {
                     <td>${item.edad !== null && item.edad !== undefined ? item.edad : '---'}</td>
                     <td>${item.municipio || '---'}</td>
                     <td>${item.barrio || '---'}</td>
+                    <td>${escaparHTML(textoDiscapacidad(item))}</td>
                 </tr>
             `;
         }
@@ -833,8 +846,8 @@ function exportarExcel() {
     let claveCampos = ["codigo", "created_at", "nombre_reporte", "estado", "latitud", "longitud"];
 
     if (tabla === 'usuarios_registrados') {
-        columnas = ["Fecha Registro", "Nombre Completo", "Correo Electrónico", "Edad", "Municipio", "Barrio de Residencia"];
-        claveCampos = ["created_at", "nombre", "email", "edad", "municipio", "barrio"];
+        columnas = ["Fecha Registro", "Nombre Completo", "Correo Electrónico", "Edad", "Municipio", "Barrio de Residencia", "Discapacidad", "Tipo de discapacidad"];
+        claveCampos = ["created_at", "nombre", "email", "edad", "municipio", "barrio", "_discapacidad", "_tipos_discapacidad"];
     } else if (tabla === 'usuarios_bloqueados') {
         columnas = ["Fecha de Bloqueo", "Correo Electrónico", "Motivo"];
         claveCampos = ["created_at", "email", "motivo"];
@@ -844,7 +857,8 @@ function exportarExcel() {
     }
 
     let contenidoCSV = "\uFEFF" + columnas.join(";") + "\n";
-    datosFiltrados.forEach(row => {
+    datosFiltrados.forEach(original => {
+        const row = tabla === 'usuarios_registrados' ? { ...original, _discapacidad: textoDiscapacidad(original, true), _tipos_discapacidad: tiposDiscapacidad(original) } : original;
         let fila = claveCampos.map(clave => `"${String(row[clave] || '').replace(/"/g, '""')}"`);
         contenidoCSV += fila.join(";") + "\n";
     });
