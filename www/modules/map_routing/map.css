@@ -63,3 +63,12 @@
 .route-status.estado-en_curso { background: #fff3cd; color: #8a6d00; }
 .route-status.estado-completada { background: #c8e6c9; color: #1b5e20; }
 .route-status.estado-incumplida, .route-status.estado-suspendida { background: #ffcdd2; color: #b71c1c; }
+/* En vivo y entrega separada (unión con CicloGo) */
+.vivo-card { background: #fff; border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; box-shadow: 0 2px 8px rgba(0,0,0,.08); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.vivo-card p { margin: 2px 0; color: #555; font-size: 13px; }
+.vivo-fila { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid #eee; padding-top: 6px; }
+.vivo-fila strong { color: #1b5e20; }
+.sep-card { border-left: 4px solid #43a047; }
+.sep-qr { display: flex; justify-content: center; margin: 6px 0; }
+.sep-token { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: 3px; color: #1b4332; }
+.vivo-card.hidden, #sepCodigoCaja.hidden { display: none; }

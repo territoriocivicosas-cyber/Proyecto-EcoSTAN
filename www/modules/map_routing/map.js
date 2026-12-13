@@ -387,6 +387,45 @@ function renderizarListaRutas() {
         </div>`).join('') : '<p class="aviso-vacio">Aún no hay rutas registradas.</p>');
 }
 
+// ---------- En vivo: ¿ya pasó o viene el camión / el barrido por mi barrio? ----------
+// Datos del personal de aseo que trabaja con CicloGo. Nunca se muestra su ubicación exacta: solo "a X km".
+let timerVivo = null;
+const NOMBRE_AREA = { recoleccion: '🚛 Camión de la basura', barrido: '🧹 Barrido de calles' };
+async function pintarServicioEnVivo() {
+    const caja = document.getElementById('servicioEnVivo');
+    if (!caja) { clearInterval(timerVivo); timerVivo = null; return; }
+    if (!miBarrioRuta || !miMunicipioRuta) { caja.classList.add('hidden'); return; }
+    const { data, error } = await supabaseClient.rpc('eco_servicio_en_barrio', { p_municipio: miMunicipioRuta, p_barrio: miBarrioRuta });
+    if (error || !data) { caja.classList.add('hidden'); return; }
+    const servicios = data.servicios || [];
+    const fila = (sv) => {
+        const estadoTxt = sv.ya_paso ? '✅ Ya pasó hoy por tu barrio'
+            : sv.km != null ? (sv.km <= 0.5 ? '📍 Está muy cerca de tu barrio' : `🟢 En camino · a ${String(sv.km).replace('.', ',')} km`)
+            : sv.en_curso ? '🟡 En ruta hoy (aún no llega a tu barrio)' : '⚪ Aún no ha salido hoy';
+        return `<div class="vivo-fila"><span>${NOMBRE_AREA[sv.area] || '🚛 Servicio de aseo'}${sv.hora ? ` <small>· desde ${escaparHtml(String(sv.hora).slice(0, 5))}</small>` : ''}</span><strong>${estadoTxt}</strong></div>`;
+    };
+    caja.innerHTML = `<strong>📡 Hoy en ${escaparHtml(miBarrioRuta)}</strong>` + (servicios.length
+        ? servicios.map(fila).join('')
+        : `<p>${(data.rutas || []).length ? 'Tu ruta aún no tiene seguimiento en vivo. Mira el horario abajo.' : 'Tu barrio todavía no tiene una ruta con seguimiento en vivo.'}</p>`);
+    caja.classList.remove('hidden');
+    if (!timerVivo) timerVivo = setInterval(() => { if (document.visibilityState === 'visible') pintarServicioEnVivo(); }, 60000);
+}
+
+// ---------- Código de entrega separada (lo escanea la tripulación en CicloGo) ----------
+async function mostrarCodigoSeparacion() {
+    const caja = document.getElementById('sepCodigoCaja');
+    if (!caja) return;
+    if (!datosUsuarioApp().email) { mostrarToast('Inicia sesión para ganar EcoPuntos por separar.'); return; }
+    caja.classList.remove('hidden');
+    caja.innerHTML = '<p>Generando código…</p>';
+    const { data, error } = await supabaseClient.rpc('eco_codigo_separacion');
+    if (error) { caja.innerHTML = `<p class="aviso-vacio">${escaparHtml(/Inicia/.test(error.message) ? error.message : 'No se pudo generar el código. Intenta de nuevo.')}</p>`; return; }
+    if (data?.ya_hoy) { caja.innerHTML = '<p>✅ Hoy ya recibiste tus EcoPuntos por separar. ¡Gracias! Vuelve mañana.</p>'; return; }
+    caja.innerHTML = `<div id="sepQR" class="sep-qr"></div><p class="sep-token">${escaparHtml(data.token)}</p>
+        <p>Vale ${Number(data.puntos) || 0} EcoPuntos · vence en 15 minutos.</p>`;
+    if (window.QRCode) new window.QRCode(document.getElementById('sepQR'), { text: 'ECOSEP:' + data.token, width: 180, height: 180 });
+}
+
 export async function cargarRutasCiudadano() {
     if (!supabaseClient) return;
     const u = datosUsuarioApp();
@@ -396,6 +435,7 @@ export async function cargarRutasCiudadano() {
 
     if (!buscadorRutasActivo) {
         document.getElementById('buscarRuta')?.addEventListener('input', renderizarListaRutas);
+        document.getElementById('btnSepCodigo')?.addEventListener('click', mostrarCodigoSeparacion);
         buscadorRutasActivo = true;
     }
 
@@ -411,6 +451,7 @@ export async function cargarRutasCiudadano() {
         if (error || !rutas) return;
         rutasCiudadano = rutas;
         renderizarListaRutas();
+        pintarServicioEnVivo().catch(() => {});
 
         if (email && (!miBarrioRuta || !miMunicipioRuta) && !sessionStorage.getItem('avisoPerfilRutas')) {
             sessionStorage.setItem('avisoPerfilRutas', '1');

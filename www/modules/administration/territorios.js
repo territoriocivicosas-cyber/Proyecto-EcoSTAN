@@ -71,6 +71,7 @@ export function crearTerritorios(ctx) {
         ['telefono', 'Teléfono *', 'tel'], ['correo', 'Correo de contacto *', 'email'], ['direccion', 'Dirección *', 'text'], ['municipio_sede', 'Municipio sede *', 'mun'],
         ['registro', 'Registro RUPS / habilitación', 'text'], ['resolucion', 'Resolución, acuerdo o contrato', 'text'], ['fecha_constitucion', 'Fecha de constitución', 'date']];
     const OPCIONALES = ['registro', 'resolucion', 'fecha_constitucion'];
+    const RECICLAJE = ['eca_publica', 'eca_privada', 'asociacion_recicladores'];   // se crean también en CicloGo
     function camposOrg(p, o) {
         o = o || {};
         return CAMPOS.map(([k, et, ty]) => `<div class="form-banner-group"><label>${et}</label>${ty === 'mun'
@@ -83,7 +84,7 @@ export function crearTerritorios(ctx) {
         return `<form data-tr="org-nueva"><h4 style="margin:0 0 8px;">➕ Nueva organización (datos de identificación)</h4>
           <div class="form-banner-grid"><div class="form-banner-group"><label>Tipo *</label><select id="orgTipo">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
           ${camposOrg('on')}
-          <div class="form-banner-group"><label>Empresa en CicloGo (si ya existe allí)</label><select id="orgCiclo"><option value="">— Ninguna —</option>${(cic.empresas || []).map(e => `<option value="${esc(String(e.id))}">${esc(e.nombre || e.id)}</option>`).join('')}</select></div></div>
+          <div class="form-banner-group"><label>Empresa en CicloGo</label><select id="orgCiclo"><option value="">— Crearla en CicloGo (ECA / asociación) —</option>${(cic.empresas || []).map(e => `<option value="${esc(String(e.id))}">${esc(e.nombre || e.id)}</option>`).join('')}</select></div></div>
           <label style="font-size:13px;font-weight:600;">Municipios donde opera / que verá *</label>
           <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 10px;">${muns.filter(m => m.activo).map(m => `<label style="font-size:13px;"><input type="checkbox" class="onMun" value="${esc(m.nombre)}"> ${esc(m.nombre)}</label>`).join('')}</div>
           <button class="btn-publicar-banner" type="submit">➕ Crear organización</button></form>`;
@@ -239,7 +240,14 @@ export function crearTerritorios(ctx) {
             const r = await db.from('organizaciones').insert([{ ...d, tipo: el('orgTipo').value, contacto: d.representante, ciclogo_empresa_id: el('orgCiclo').value || null }]).select().single();
             if (r.error) return aviso('orgAviso', r.error.message);
             const m = await db.from('organizacion_municipios').insert(ms.map(x => ({ organizacion_id: r.data.id, municipio: x }))); if (m.error) return aviso('orgAviso', m.error.message);
-            await recargar(); aviso('orgAviso', 'Organización creada. Ahora, en Usuarios del panel, crea su usuario y elígela.', true); },
+            // ECA y asociaciones de recicladores también existen en CicloGo (báscula, pesajes, recicladores): se crea allá y quedan enlazadas
+            let extra = '';
+            if (RECICLAJE.includes(r.data.tipo) && !r.data.ciclogo_empresa_id) {
+                const c = await ctx.puente('crear_empresa', { empresa: { nombre: d.nombre, nit: d.nit, municipio: d.municipio_sede || ms[0], rups: d.registro, representante_legal: d.representante, correo: d.correo, telefono: d.telefono } });
+                if (c && c.id) { await db.from('organizaciones').update({ ciclogo_empresa_id: String(c.id) }).eq('id', r.data.id); ciclo = null; extra = c.existente ? ' Ya existía en CicloGo con ese NIT: quedaron enlazadas.' : ' También quedó creada en CicloGo.'; }
+                else extra = ' Ojo: no se pudo crear en CicloGo (' + (ctx.puenteError() || 'sin respuesta') + '). Enlázala después en Editar.';
+            }
+            await recargar(); aviso('orgAviso', 'Organización creada.' + extra + ' Ahora, en Usuarios del panel, crea su usuario y elígela.', true); },
         async 'org-editar'(t) { const r = el('edit-' + t.dataset.id); if (r) r.style.display = r.style.display === 'none' ? '' : 'none'; },
         async 'org-activo'(t) { await db.from('organizaciones').update({ activo: t.dataset.v === 'true' }).eq('id', t.dataset.id); await recargar(); },
         async 'org-borrar'(t) { const o = orgDe(t.dataset.id); if (!confirm(`¿Eliminar "${o.nombre}"? Sus usuarios quedarán SIN límite territorial hasta que los reasignes.`)) return;

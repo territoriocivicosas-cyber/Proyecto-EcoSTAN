@@ -25,6 +25,17 @@
         <button class="secondary-btn" onclick="volverAtras('inicio')">← Volver</button>
     </div>
 
+    <!-- En vivo: camión y barrido en tu barrio (personal de aseo en CicloGo) -->
+    <div id="servicioEnVivo" class="vivo-card hidden"></div>
+
+    <!-- Entrega separada a la ruta selectiva: código para que la tripulación te dé EcoPuntos -->
+    <div class="vivo-card sep-card">
+        <div><strong>♻️ ¿Separaste tus residuos?</strong>
+        <p>Cuando pase la ruta de reciclaje, muestra este código a la tripulación y gana EcoPuntos (una vez al día).</p></div>
+        <button type="button" class="secondary-btn" id="btnSepCodigo">Mostrar mi código</button>
+        <div id="sepCodigoCaja" class="hidden"></div>
+    </div>
+
     <div class="route-search">
         <input type="text" id="buscarRuta" placeholder="Buscar por barrio o sector...">
     </div>

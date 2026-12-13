@@ -608,6 +608,15 @@ export function crearRutasEmpresa(ctx) {
         if (ausentes.length && periodoTablero > 1) alertas.push(['ambar', `${ausentes.length} persona(s) activas no tuvieron ninguna jornada ${per}: ${ausentes.slice(0, 5).map(o => esc(o.nombre)).join(', ')}${ausentes.length > 5 ? '…' : ''}. ¿Siguen trabajando?`]);
         if (sinRuta) alertas.push(['gris', `${sinRuta} ${grupoMin}(s) sin ruta asignada: sin ruta no se puede medir el cumplimiento.`]);
         if (pendientes.length) alertas.push(['ambar', `${pendientes.length} registro(s) de CicloGo esperan aprobación en <b>Por aprobar</b>.`]);
+        // Tiquetes de báscula del relleno que sube la tripulación desde CicloGo (toneladas reales para el PGIRS)
+        let tiq = [];
+        if (areaActual === 'recoleccion') {
+            const r = await db.from('disposicion_tiquetes').select('id, fecha, toneladas, numero_tiquete, sitio, vehiculo_placa, cuadrilla_id, foto_path').gte('fecha', dias[0]).lte('fecha', dias[dias.length - 1]).order('created_at', { ascending: false }).limit(500);
+            tiq = r.data || [];
+            const sinTiq = cuadrillas.filter(q => q.activo && js.some(j => j.cuadrilla_id === q.id && j.fin) && !tiq.some(x => x.cuadrilla_id === q.id));
+            if (sinTiq.length && periodoTablero <= 7) alertas.push(['ambar', `${sinTiq.length} tripulación(es) terminaron jornada sin registrar el tiquete de báscula: ${sinTiq.slice(0, 4).map(q => esc(q.nombre)).join(', ')}.`]);
+        }
+        const tonTot = tiq.reduce((a, x) => a + Number(x.toneladas || 0), 0);
         if (!alertas.length && js.length) alertas.push(['verde', 'Todo en orden: no hay alertas en este periodo.']);
 
         cont.innerHTML = `<div class="re-periodo">${[[1, 'Hoy'], [7, '7 días'], [30, '30 días']].map(([n, tx]) => `<button type="button" class="${n === periodoTablero ? 'activo' : ''}" onclick="reTableroPeriodo(${n})">${tx}</button>`).join('')}</div>
@@ -620,6 +629,7 @@ export function crearRutasEmpresa(ctx) {
             ${cuadro('📏', 'Km por persona', f1(kmP), ' km', kmP == null ? 'gris' : 'azul', 'Recorrido promedio de cada persona en el periodo.', `${f1(kmTot) || 0} km en total`)}
             ${cuadro('🟢', 'En línea ahora', enLinea, '', enLinea ? 'verde' : 'gris', 'Personas con la jornada iniciada en este momento.', `de ${activos.length} activas`)}
             ${cuadro('⚠️', 'Jornadas sin cerrar', olvidadas, '', olvidadas ? 'ambar' : 'verde', 'Jornadas de días anteriores que no se terminaron.', '')}
+            ${areaActual === 'recoleccion' ? cuadro('🏭', 'Toneladas a disposición final', tiq.length ? tonTot.toLocaleString('es-CO', { maximumFractionDigits: 1 }) : null, ' t', tiq.length ? 'azul' : 'gris', 'Suma de los tiquetes de báscula del relleno registrados desde CicloGo.', `${tiq.length} tiquete(s) ${per}`) : ''}
           </div>
           <div class="re-dos">
             <div><h4>🔔 Para decidir</h4><ul class="re-alertas">${alertas.map(([c, tx]) => `<li class="${c}">${tx}</li>`).join('') || '<li class="gris">Aún no hay jornadas en este periodo.</li>'}</ul></div>
@@ -628,7 +638,10 @@ export function crearRutasEmpresa(ctx) {
           <h4>🏆 Ranking de ${t.grupos.toLowerCase()}</h4>
           <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th></th><th>${t.grupo}</th><th>Personas</th><th>Asistencia</th><th>Cumplimiento de ruta</th><th>Horas por jornada</th><th>Km</th></tr></thead><tbody>
             ${filas.map((r, i) => { const sc = semaforo(r.c != null ? r.c : r.a, 90, 70); return `<tr><td><span class="re-sem ${sc}"></span></td><td><b>${i + 1}. ${esc(r.q.nombre)}</b>${r.q.vehiculo_placa ? ` <small>· ${esc(r.q.vehiculo_placa)}</small>` : ''}</td><td>${r.n}</td><td>${r.a == null ? '—' : Math.round(r.a) + '%'}</td><td>${r.c == null ? '<small>sin ruta</small>' : Math.round(r.c) + '%'}</td><td>${r.h == null ? '—' : r.h.toFixed(1) + ' h'}</td><td>${r.km.toFixed(1)}</td></tr>`; }).join('') || `<tr><td colspan="7" class="rt-vacio">Crea ${grupoMin}s para ver el ranking.</td></tr>`}
-          </tbody></table></div>`;
+          </tbody></table></div>`
+          + (tiq.length ? `<h4>🧾 Últimos tiquetes de báscula</h4><div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Fecha</th><th>Tripulación</th><th>Placa</th><th>Sitio</th><th>Tiquete</th><th>Toneladas</th><th></th></tr></thead><tbody>
+            ${tiq.slice(0, 15).map(x => `<tr><td>${esc(x.fecha)}</td><td>${esc(nombreCuadrilla(x.cuadrilla_id))}</td><td>${esc(x.vehiculo_placa || '—')}</td><td>${esc(x.sitio || '—')}</td><td>${esc(x.numero_tiquete || '—')}</td><td><b>${Number(x.toneladas).toLocaleString('es-CO', { maximumFractionDigits: 2 })}</b></td><td>${x.foto_path ? `<button type="button" style="padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;" onclick="reVerFoto('${esc(x.foto_path)}')">📷 Foto</button>` : ''}</td></tr>`).join('')}
+          </tbody></table></div>` : '');
     }
     async function pintarMetas() {
         const c = el('reBarridoCont');
@@ -699,7 +712,8 @@ export function crearRutasEmpresa(ctx) {
         reBarrido: pintarBarrido, reCuadrillaGuardar: guardarCuadrilla, reCuadrillaCampo: campoCuadrilla, reCuadrillaBorrar: borrarCuadrilla,
         reOperarioGuardar: guardarOperario, reOperarioCampo: campoOperario, reOperarioCodigo: codigoOperario, reOperarioBorrar: borrarOperario,
         reOperariosFiltrar: filtrarOperarios, reOperariosCSV: csvOperarios, reVivoPintar: () => pintarVivoDatos(false), reVivoRastro: rastro,
-        reHorasPintar: pintarHorasTabla, reHorasCSV: csvHoras, reMetaGuardar: guardarMeta, reMetaBorrar: borrarMeta, reMetaAlcance: alcanceMeta, reAprobar: aprobar, reRechazar: rechazar, reTableroPeriodo: n => { periodoTablero = n; pintarTablero(); }
+        reHorasPintar: pintarHorasTabla, reHorasCSV: csvHoras, reMetaGuardar: guardarMeta, reMetaBorrar: borrarMeta, reMetaAlcance: alcanceMeta, reAprobar: aprobar, reRechazar: rechazar, reTableroPeriodo: n => { periodoTablero = n; pintarTablero(); },
+        reVerFoto: async ruta => { const { data, error } = await db.storage.from('evidencias').createSignedUrl(ruta, 600); if (error || !data) return alert('No se pudo abrir la foto.'); window.open(data.signedUrl, '_blank', 'noopener'); }
     });
 
     return { pintarImportar, pintarBarrido, cargarEmpresas, selectorEmpresa, nombreEmpresa, empresas: () => empresas, miEmpresa };
