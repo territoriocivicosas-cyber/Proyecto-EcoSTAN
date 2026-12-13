@@ -1284,7 +1284,9 @@ let configAlertas = {};
 const ALERTAS_BASE = [
     { clave: 'estado_reporte', nombre: 'Cambio de estado de un reporte', donde: 'Celular del ciudadano', titulo: 'Actualización de Reporte #{codigo}', mensaje: 'Tu reporte cambió de estado a: {estado}', variables: '{codigo} {estado}' },
     { clave: 'cambio_ruta', nombre: 'Cambio en una ruta de recolección', donde: 'Campana de los ciudadanos del barrio', titulo: 'Cambio en la ruta de recolección', mensaje: '{barrio} ({municipio}): {detalle}', variables: '{barrio} {municipio} {detalle}' },
-    { clave: 'paso_camion', nombre: 'Aviso de paso del camión por el sector', donde: 'Campana y celular de los ciudadanos del barrio', titulo: 'Hoy pasa el camión de recolección', mensaje: 'Hoy pasa el camión de recolección por tu sector ({barrio}, {municipio}) hacia las {hora}.', variables: '{barrio} {municipio} {hora}', valor: 60, etiquetaValor: 'Minutos de antelación del aviso automático' },
+    { clave: 'paso_camion', nombre: 'Recordatorio del día en que pasa el camión (con guía de separación)', donde: 'Campana y celular de los vecinos del barrio', titulo: '🚛 {cuando} pasa el camión por {barrio}', mensaje: '{cuando} hacia las {hora} pasa el camión de la basura por {barrio}. Saca solo la bolsa negra (lo que no se recicla). Reciclables limpios y secos en bolsa blanca; orgánicos en bolsa verde.', variables: '{cuando} {barrio} {municipio} {hora}', valor: 120, etiquetaValor: 'Minutos antes de la hora de la ruta' },
+    { clave: 'camion_cerca', nombre: 'El camión está cerca del barrio', donde: 'Campana y celular de los vecinos del barrio', titulo: '📍 El camión está cerca de {barrio}', mensaje: 'El camión de la basura va llegando a {barrio}. Saca ya tu bolsa negra; no la dejes en el andén antes de tiempo.', variables: '{barrio} {municipio}', valor: 800, etiquetaValor: 'Distancia del camión al barrio (metros)' },
+    { clave: 'ruta_nueva', nombre: 'Nueva ruta o cambio de horario en el barrio', donde: 'Campana y celular de los vecinos del barrio', titulo: '📅 Horario del camión en {barrio}', mensaje: 'El camión de la basura pasa por {barrio} los {dias} desde las {hora}. Te avisaremos ese día y cuando esté cerca.', variables: '{barrio} {municipio} {dias} {hora}' },
     { clave: 'banner_importante', nombre: 'Banner marcado como importante', donde: 'Campana de los ciudadanos', titulo: '⭐ Aviso importante', mensaje: '{titulo}', variables: '{titulo} {origen}' },
     { clave: 'reciclaje_asignado', nombre: 'Reciclador asignado a una entrega', donde: 'Chat y celular del ciudadano' },
     { clave: 'ecopuntos', nombre: 'EcoPuntos acreditados o canjeados', donde: 'Campana y celular del ciudadano' },
@@ -1340,7 +1342,7 @@ async function avisarPasoCamion(id) {
     const r = rutasDatos.find(x => String(x.id) === String(id));
     if (!r) return;
     if (!confirm(`¿Avisar ahora a los ciudadanos de ${r.barrio} (${r.municipio}) que el camión va a pasar?`)) return;
-    const p = plantillaAlerta('paso_camion', { barrio: r.barrio, municipio: r.municipio, hora: r.hora_estimada });
+    const p = plantillaAlerta('paso_camion', { cuando: 'Hoy', barrio: r.barrio, municipio: r.municipio, hora: String(r.hora_estimada || '').slice(0, 5) });
     const ok = await crearNotificacion({ tipo: 'camion', ...p, municipio: r.municipio, barrio: r.barrio, origen: dependenciaUsuario, clave_unica: `camion:${r.id}:${hoyLocal()}` });
     alert(ok ? "Aviso enviado a los ciudadanos del sector." : "No se pudo enviar. Es posible que ya se haya avisado hoy esta ruta, o que falte ejecutar cambios_supabase.sql.");
 }
@@ -1369,7 +1371,9 @@ async function renderConfigAlertas() {
     const automatico = {
         estado_reporte: 'Se envía solo cuando un funcionario cambia el estado de un reporte.',
         cambio_ruta: 'Se envía solo cuando se crea o modifica una ruta (días, hora o recorrido incumplido).',
-        paso_camion: 'Se envía solo antes de la hora estimada de paso del camión por el barrio.',
+        paso_camion: 'Se envía solo, a los vecinos registrados en cada barrio de la ruta, antes de la hora de paso (si la ruta es antes de las 6 a. m., la noche anterior a las 7 p. m.).',
+        camion_cerca: 'Se envía solo cuando el GPS de la tripulación en CicloGo está a esa distancia de un barrio de su ruta que aún no ha recorrido. Una vez al día por barrio.',
+        ruta_nueva: 'Se envía solo al crear una ruta de camión o cambiar sus días u hora: cada barrio recibe su horario.',
         banner_importante: 'Se envía solo cuando se publica un banner marcado como importante.',
         reciclaje_asignado: 'Mensaje automático en el chat cuando un reciclador de CicloGo acepta la entrega.',
         ecopuntos: 'Aviso cuando se acreditan EcoPuntos (trivia, módulos, QR, pesaje) o se canjean en CicloGo.',
@@ -2070,10 +2074,7 @@ async function guardarPlanRuta() {
     const sync = await supabaseClient.rpc('rutas_sincronizar_plan', { p_plan: data[0].id });
     if (sync.error) { infoMapaRuta('Ruta guardada, pero no se pudo sincronizar con la app ciudadana: ' + sync.error.message, true); }
     else infoMapaRuta(planEditandoId ? 'Cambios guardados.' : '✅ Ruta guardada como Programada. Pasará a "En curso" sola a la hora indicada.');
-    if (anterior && (anterior.dias !== dias || anterior.hora !== hora)) {
-        for (const b of planBarrios) await notificarCambioRuta({ dia_semana: anterior.dias, hora_estimada: anterior.hora, estado_recorrido: 'programada' },
-            { barrio: b.barrio, municipio: b.municipio, dia_semana: dias, hora_estimada: hora, estado_recorrido: 'programada' });
-    }
+    // El horario nuevo (o cambiado) le llega a los vecinos de cada barrio desde la base de datos (aviso "ruta_nueva")
     limpiarPlanRuta();
     await cargarPlanesGuardados(); cargarRutas();
 }

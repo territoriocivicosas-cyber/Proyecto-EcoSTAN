@@ -432,8 +432,17 @@ export async function cargarNotificacionesServidor() {
     // La primera vez no se marca como pendiente todo el historial anterior
     if (!localStorage.getItem(claveLeidas())) localStorage.setItem(claveLeidas(), new Date().toISOString());
     try {
-        const { data } = await supabaseClient.from('notificaciones').select('*').order('created_at', { ascending: false }).limit(30);
-        (data || []).filter(notificacionEsParaMi).reverse().forEach(n =>
+        const { data: generales } = await supabaseClient.from('notificaciones').select('*').is('barrio', null).order('created_at', { ascending: false }).limit(30);
+        // Avisos del camión para el barrio donde vive el ciudadano (últimos 7 días)
+        const u = datosUsuarioApp();
+        let deMiBarrio = [];
+        if (u.barrio && u.municipio) {
+            const { data: b } = await supabaseClient.from('notificaciones').select('*').not('barrio', 'is', null).eq('municipio', u.municipio)
+                .gte('created_at', new Date(Date.now() - 7 * 864e5).toISOString()).order('created_at', { ascending: false }).limit(200);
+            deMiBarrio = (b || []).filter(notificacionEsParaMi).slice(0, 20);
+        }
+        const data = [...(generales || []), ...deMiBarrio].sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
+        data.filter(notificacionEsParaMi).reverse().forEach(n =>
             registrarNovedadCampana({ id: n.clave_unica || n.id, tipo: n.tipo, titulo: n.titulo, mensaje: n.mensaje, fecha: n.created_at, destino: n.destino || null, url: n.url || null }));
     } catch (e) {}
     actualizarBadgeCampana();

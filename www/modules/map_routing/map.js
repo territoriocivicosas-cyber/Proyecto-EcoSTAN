@@ -463,11 +463,14 @@ export async function cargarRutasCiudadano() {
         const rutaHoy = rutas.find(r => rutaEsMia(r) && r.estado_recorrido !== 'suspendida' &&
             String(r.dia_semana || '').split(',').some(d => normalizarTexto(d) === normalizarTexto(hoy)));
         if (!rutaHoy) return;
-        const id = `camion:${rutaHoy.id}:${fechaLocalISO()}`;
+        // Misma clave que el aviso del servidor (rutas_avisos_tick) para que no salga dos veces
+        const id = rutaHoy.plan_id
+            ? `ruta_dia:${rutaHoy.plan_id}:${fechaLocalISO()}:${normalizarTexto(rutaHoy.barrio).replace(/\s+/g, ' ')}`
+            : `camion:${rutaHoy.id}:${fechaLocalISO()}`;
         if (novedadExiste(id)) return;
-        const plantilla = plantillaAppAlerta('paso_camion', 'Hoy pasa el camión de recolección',
-            'Hoy pasa el camión de recolección por tu sector ({barrio}, {municipio}) hacia las {hora}.',
-            { barrio: rutaHoy.barrio, municipio: rutaHoy.municipio, hora: rutaHoy.hora_estimada });
+        const plantilla = plantillaAppAlerta('paso_camion', '🚛 {cuando} pasa el camión por {barrio}',
+            '{cuando} hacia las {hora} pasa el camión de la basura por {barrio}. Saca solo la bolsa negra (lo que no se recicla). Reciclables limpios y secos en bolsa blanca; orgánicos en bolsa verde.',
+            { cuando: 'Hoy', barrio: rutaHoy.barrio, municipio: rutaHoy.municipio, hora: String(rutaHoy.hora_estimada || '').slice(0, 5) });
         if (plantilla) {
             dispararNotificacionMovil(plantilla.titulo, plantilla.mensaje, { id, tipo: 'camion' });
             mostrarToast('🚛 ' + plantilla.mensaje);
