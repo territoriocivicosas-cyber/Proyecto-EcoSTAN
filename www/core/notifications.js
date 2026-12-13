@@ -424,6 +424,8 @@ function notificacionEsParaMi(n) {
     const nm = normalizarTexto(n.municipio), nb = normalizarTexto(n.barrio);
     if (nm && nm !== 'todos' && nm !== normalizarTexto(u.municipio)) return false;
     if (nb && nb !== normalizarTexto(u.barrio)) return false;
+    // Publicación dirigida a varios barrios: solo los vecinos registrados en alguno de ellos
+    if (Array.isArray(n.barrios) && n.barrios.length && !n.barrios.some(b => normalizarTexto(b) === normalizarTexto(u.barrio))) return false;
     return true;
 }
 

@@ -70,16 +70,86 @@ async function comprimirImagen(file, maxWidth = 800, quality = 0.75) {
 }
 
 /* ==========================================
+   BARRIOS DESTINO DE UNA PUBLICACIÓN
+   Sin barrios elegidos = todo el municipio. Con barrios = solo los ciudadanos
+   registrados en esos barrios ven el banner y reciben la notificación.
+========================================== */
+let barriosBannerOpciones = [], barriosBannerElegidos = new Set(), alcanceBannerTimer = null;
+
+async function cargarBarriosBanner() {
+    const mun = document.getElementById('bannerMunicipio')?.value;
+    const lista = document.getElementById('bannerBarriosLista');
+    const buscar = document.getElementById('bannerBarriosBuscar');
+    if (!lista) return;
+    barriosBannerElegidos = new Set(); barriosBannerOpciones = [];
+    if (buscar) { buscar.value = ''; buscar.disabled = !mun || mun === 'Todos'; }
+    pintarBarriosElegidos();
+    if (!mun || mun === 'Todos') { lista.innerHTML = '<small>Para dirigir a barrios, elige primero un municipio.</small>'; actualizarAlcanceBanner(); return; }
+    lista.innerHTML = '<small>Cargando barrios...</small>';
+    const [geo, vec] = await Promise.all([
+        supabaseClient.from('barrios_geo').select('barrio').eq('municipio', mun).or('oculto.is.null,oculto.eq.false').order('barrio').limit(2000),
+        supabaseClient.rpc('eco_vecinos_por_barrio', { p_municipio: mun })
+    ]);
+    const mapa = new Map();
+    (geo.data || []).forEach(b => { const k = normTxt(b.barrio); if (k && !mapa.has(k)) mapa.set(k, { barrio: b.barrio, ciudadanos: 0, con_celular: 0 }); });
+    (vec.data || []).forEach(v => { const k = normTxt(v.barrio); mapa.set(k, { barrio: (mapa.get(k) || v).barrio, ciudadanos: v.ciudadanos, con_celular: v.con_celular }); });
+    barriosBannerOpciones = [...mapa.values()].sort((a, b) => (b.ciudadanos - a.ciudadanos) || a.barrio.localeCompare(b.barrio, 'es'));
+    filtrarBarriosBanner();
+    actualizarAlcanceBanner();
+}
+
+function filtrarBarriosBanner() {
+    const lista = document.getElementById('bannerBarriosLista');
+    const q = normTxt(document.getElementById('bannerBarriosBuscar')?.value);
+    const vis = barriosBannerOpciones.filter(b => !q || normTxt(b.barrio).includes(q));
+    lista.innerHTML = vis.length ? vis.map(b => `
+        <label><input type="checkbox" value="${escaparHTML(b.barrio)}" ${barriosBannerElegidos.has(b.barrio) ? 'checked' : ''} onchange="elegirBarrioBanner(this.value, this.checked)">
+            ${escaparHTML(b.barrio)} ${b.ciudadanos ? `<span class="vecinos">(${b.ciudadanos} vecino${b.ciudadanos === 1 ? '' : 's'})</span>` : ''}</label>`).join('')
+        : '<small>No hay barrios que coincidan.</small>';
+}
+
+function elegirBarrioBanner(barrio, si) {
+    if (si) barriosBannerElegidos.add(barrio); else barriosBannerElegidos.delete(barrio);
+    pintarBarriosElegidos(); filtrarBarriosBanner(); actualizarAlcanceBanner();
+}
+
+function pintarBarriosElegidos() {
+    const cont = document.getElementById('bannerBarriosElegidos');
+    if (!cont) return;
+    cont.innerHTML = [...barriosBannerElegidos].map(b => `<span title="Quitar" onclick="elegirBarrioBanner(this.dataset.b, false)" data-b="${escaparHTML(b)}">${escaparHTML(b)} ✕</span>`).join('');
+}
+
+function actualizarAlcanceBanner() {
+    clearTimeout(alcanceBannerTimer);
+    alcanceBannerTimer = setTimeout(async () => {
+        const el = document.getElementById('bannerAlcance');
+        if (!el) return;
+        const mun = document.getElementById('bannerMunicipio')?.value;
+        const barrios = [...barriosBannerElegidos];
+        const { data, error } = await supabaseClient.rpc('eco_contar_destinatarios', { p_municipio: mun === 'Todos' ? null : mun, p_barrios: barrios.length ? barrios : null });
+        if (error || !data) { el.textContent = ''; return; }
+        const donde = barrios.length ? `los barrios elegidos (${barrios.length})` : (mun && mun !== 'Todos' ? `todo ${mun}` : 'todos los municipios');
+        el.textContent = `👥 Llegará a ${data.ciudadanos} ciudadano${data.ciudadanos === 1 ? '' : 's'} registrado${data.ciudadanos === 1 ? '' : 's'} de ${donde}` +
+            ` · ${data.con_celular} con la app en el celular (notificación push si es importante).`;
+        el.style.color = barrios.length && !data.ciudadanos ? '#c62828' : '';
+        if (barrios.length && !data.ciudadanos) el.textContent += ' Aún no hay ciudadanos registrados en esos barrios.';
+    }, 250);
+}
+
+/* ==========================================
    LÓGICA PARA PUBLICAR BANNERS CON COMPRESIÓN
 ========================================== */
 function inicializarFormularioBanners() {
     const formBanner = document.getElementById('formPublicarBanner');
     if (!formBanner) return;
+    document.getElementById('bannerMunicipio')?.addEventListener('change', cargarBarriosBanner);
+    cargarBarriosBanner();
 
     formBanner.addEventListener('submit', async (e) => {
         e.preventDefault();
         const badge = document.getElementById('bannerBadge').value;
         const municipioDestino = document.getElementById('bannerMunicipio').value;
+        const barriosDestino = [...barriosBannerElegidos];
         const titulo = document.getElementById('bannerTitulo').value.trim();
         const descripcion = document.getElementById('bannerDescripcion').value.trim();
         const fileInput = document.getElementById('bannerImagenFile');
@@ -119,6 +189,7 @@ function inicializarFormularioBanners() {
                 descripcion: descripcion,
                 imagen_fondo: imagenUrl,
                 municipio: municipioDestino,
+                barrios: barriosDestino.length ? barriosDestino : null,
                 texto_boton: 'Ver detalles',
                 enlace_boton: tipoEnlace === 'url' ? urlExterna : 'avisos',
                 tipo_enlace: tipoEnlace,
@@ -133,10 +204,11 @@ function inicializarFormularioBanners() {
 
             if (document.getElementById('bannerImportante').checked && alertaActiva('banner_importante')) {
                 const p = plantillaAlerta('banner_importante', { titulo: titulo, origen: document.getElementById('bannerOrigen').value });
-                await crearNotificacion({ tipo: 'banner', ...p, municipio: municipioDestino, origen: document.getElementById('bannerOrigen').value });
+                await crearNotificacion({ tipo: 'banner', ...p, municipio: municipioDestino, barrios: barriosDestino, origen: document.getElementById('bannerOrigen').value });
             }
-            alert("¡Banner comprimido y publicado con éxito!");
+            alert(barriosDestino.length ? `¡Banner publicado! Solo lo verán los vecinos de: ${barriosDestino.join(', ')}.` : "¡Banner comprimido y publicado con éxito!");
             formBanner.reset();
+            cargarBarriosBanner();
             alternarTipoEnlaceBanner();
             prepararOrigenBanner();
             cargarMetricasBanners();
@@ -181,7 +253,7 @@ async function cargarMetricasBanners() {
                 <tr>
                     <td><strong>${b.importante ? '⭐ ' : ''}${escaparHTML(b.titulo || 'Sin título')}</strong></td>
                     <td>${escaparHTML(b.badge || '---')}<br><small style="color:#777;">${etiquetaOrigen[b.origen] || ''}</small></td>
-                    <td>${escaparHTML(b.municipio || 'Todos')}</td>
+                    <td>${escaparHTML(b.municipio || 'Todos')}${(b.barrios || []).length ? `<br><small style="color:#2e7d32;">🏘️ ${escaparHTML(b.barrios.join(', '))}</small>` : ''}</td>
                     <td><span class="status-badge ${activo ? 'status-resuelto' : 'status-cancelada'}">${activo ? 'Habilitado' : 'Deshabilitado'}</span></td>
                     <td><span class="pct-badge pct-alto">👁️ ${x.vistas}</span></td>
                     <td>👤 ${x.unicos.size}</td>
@@ -1317,7 +1389,8 @@ async function crearNotificacion(n) {
         const { error } = await supabaseClient.from('notificaciones').insert([{
             tipo: n.tipo, titulo: n.titulo, mensaje: n.mensaje,
             municipio: (n.municipio && n.municipio !== 'Todos') ? n.municipio : null,
-            barrio: n.barrio || null, origen: n.origen || null, clave_unica: n.clave_unica || null
+            barrio: n.barrio || null, barrios: (n.barrios && n.barrios.length) ? n.barrios : null,
+            origen: n.origen || null, clave_unica: n.clave_unica || null
         }]);
         if (error) throw error;
         return true;
@@ -2962,7 +3035,7 @@ Object.assign(window, {
     mantRevisarConfirmacion, ejecutarMantenimiento,
     abrirChatModal,
     actualizarEstado,
-    alternarBannerActivo,
+    alternarBannerActivo, filtrarBarriosBanner, elegirBarrioBanner,
     alternarPremiumUsuario,
     alternarTipoEnlaceBanner,
     alternarUsuarioPanel,

@@ -106,6 +106,14 @@ main {
     margin-bottom: 15px;
 }
 
+.barrios-destino { background: #f7faf7; border: 1px solid #dde8dd; border-radius: 10px; padding: 12px; }
+.barrios-lista { max-height: 190px; overflow-y: auto; margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; }
+.barrios-lista label { font-weight: normal !important; font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; margin: 0 !important; }
+.barrios-lista label input { width: auto !important; margin: 0; }
+.barrios-lista .vecinos { color: #2e7d32; font-size: 11px; }
+.barrios-elegidos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.barrios-elegidos span { background: #2e7d32; color: #fff; border-radius: 12px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.barrios-alcance { margin-top: 8px; font-size: 13px; color: #1b5e20; font-weight: 600; }
 .form-banner-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

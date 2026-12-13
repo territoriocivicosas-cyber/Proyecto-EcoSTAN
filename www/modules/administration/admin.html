@@ -123,6 +123,13 @@
                         <input type="text" id="bannerTitulo" placeholder="Ej: Jornada de Esterilización" required>
                     </div>
                 </div>
+                <div class="form-banner-group barrios-destino" style="margin-top: 15px;">
+                    <label>Dirigido a barrios (opcional): <small style="font-weight:normal; color:#666;">si no eliges ninguno, llega a todo el municipio</small></label>
+                    <input type="search" id="bannerBarriosBuscar" placeholder="Buscar barrio..." oninput="filtrarBarriosBanner()" disabled>
+                    <div id="bannerBarriosLista" class="barrios-lista"><small>Elige un municipio para ver sus barrios.</small></div>
+                    <div id="bannerBarriosElegidos" class="barrios-elegidos"></div>
+                    <div id="bannerAlcance" class="barrios-alcance"></div>
+                </div>
                 <div class="form-banner-grid" style="margin-top: 15px;">
                     <div class="form-banner-group">
                         <label>Imagen publicitaria (Se comprimirá automáticamente):</label>

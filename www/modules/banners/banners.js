@@ -138,6 +138,11 @@ function bannerVisibleParaUsuario(b) {
     if (!b || b.activo === false) return false;
     const mun = normalizarTexto(b.municipio);
     const mio = normalizarTexto(datosUsuarioApp().municipio);
+    if (Array.isArray(b.barrios) && b.barrios.length) {
+        // Dirigido a barrios: solo lo ve quien tiene su barrio registrado en esa lista
+        const u = datosUsuarioApp();
+        return mun === mio && b.barrios.some(x => normalizarTexto(x) === normalizarTexto(u.barrio));
+    }
     return !mun || mun === 'todos' || !mio || mun === mio;
 }
 
