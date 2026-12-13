@@ -37,7 +37,7 @@ export async function cargarEco() {
         iniciarTemporizadorTrivia();
         cargarAccionAmbiental(resumen);
     } catch (e) {
-        mostrarAviso('No se pudo cargar tu progreso. Verifica tu conexión e inicia sesión de nuevo.');
+        mostrarAviso(e && e.sesionVencida ? e.message : 'No se pudo cargar tu progreso. Verifica tu conexión e inicia sesión de nuevo.');
         registrarErrorApp('cargarEco', e);
     }
 }
@@ -350,7 +350,7 @@ async function cargarArbolInicio(cont, resumenPrevio) {
         cont.innerHTML = htmlArbol(r, true) + proximamente +
             `<button class="primary-btn" style="width:100%;" onclick="mostrarSeccion('educacion')">⚡ Trivia del día y Eco-Academia</button>`;
     } catch (e) {
-        cont.innerHTML = '<p class="aviso-vacio">No se pudo cargar tu progreso. Verifica tu conexión.</p>';
+        cont.innerHTML = `<p class="aviso-vacio">${e && e.sesionVencida ? e.message : 'No se pudo cargar tu progreso. Verifica tu conexión.'}</p>`;
         registrarErrorApp('cargarArbolInicio', e);
     }
 }

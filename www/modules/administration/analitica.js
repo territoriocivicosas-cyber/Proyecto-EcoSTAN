@@ -409,13 +409,20 @@ export function crearAnalitica(ctx) {
             ['Inclusión de recicladores', 'Recicladores verificados / activos (30 d)', ok ? `${b.c.recicladores.filter(r => r.verificado !== false).length} / ${b.activos.size}` : 'Sin dato', ok ? 'Recicladores de su alcance' : 'Requiere CicloGo'],
             ['Barrido y limpieza · Lavado · Disposición final · Riesgo · Rural', 'Sin fuente de datos todavía', '—', 'Se habilitan al conectar su fuente']
         ];
-        let h = `<div class="kpi-grid">${kpi('Reportes ciudadanos', i.total, 'En su territorio')}${kpi('Pendientes', i.pend.length, 'Sin resolver')}${kpi('Cumplimiento de rutas (ICLR)', i.iclr === null ? 'N/D' : i.iclr.toFixed(1) + '%', `${i.nRutas} ruta(s)`)}${ok ? kpi('Kg aprovechados (30 días)', num(b.x.kg30, 0), delta(b.x.kg30, b.x.kgAnt)) : ''}</div>`;
+        // Valores automáticos para medir las metas del PGIRS cargado
+        const autos = { iclr: { v: i.iclr }, resolucion: { v: i.tasa }, rcd: { v: rcd.length }, poda: { v: poda.length }, especiales: { v: esp.length },
+            aprovechamiento_kg: { v: ok ? b.x.kg30 : null }, recicladores: { v: ok ? b.c.recicladores.filter(r => r.verificado !== false).length : null } };
+        // Dos partes separadas: el PGIRS adoptado (decreto y metas) y los indicadores que mide la plataforma
+        const plan = ctx.pgirs ? await ctx.pgirs.html(autos) : '<p class="an-ayuda">Módulo PGIRS no disponible.</p>';
+        let h = `<p class="an-ayuda" style="margin-top:0;">Indicadores automáticos de la plataforma: insumo para el seguimiento del PGIRS (Res. 754 de 2014).</p><div class="kpi-grid">${kpi('Reportes ciudadanos', i.total, 'En su territorio')}${kpi('Pendientes', i.pend.length, 'Sin resolver')}${kpi('Cumplimiento de rutas (ICLR)', i.iclr === null ? 'N/D' : i.iclr.toFixed(1) + '%', `${i.nRutas} ruta(s)`)}${ok ? kpi('Kg aprovechados (30 días)', num(b.x.kg30, 0), delta(b.x.kg30, b.x.kgAnt)) : ''}</div>`;
         h += `<section class="an-card an-w3"><h4>📘 Indicadores por programa del PGIRS</h4><p class="an-ayuda">Insumo para el seguimiento del Plan de Gestión Integral de Residuos Sólidos (Res. 754 de 2014). Los datos salen de los reportes, rutas y pesajes del territorio asignado.</p>`
             + tabla(['Programa', 'Indicador', 'Valor', 'Detalle'], filas.map(f => `<tr><td>${esc(f[0])}</td><td>${esc(f[1])}</td><td><strong>${f[2]}</strong></td><td>${f[3]}</td></tr>`)) + `</section>`;
         h += `<div class="an-grid">` + panel('Reportes por semana', bloqueSerieReportes(d), null, 2) + panel('Por municipio', bloquePorMunicipio(d)) + panel('Barrios con más pendientes', bloqueBarrios(d, 10))
             + (ok ? panel('Material aprovechado por mes', b.serie, null, 2) + panel('Por material (30 días)', b.donaMat) : '') + `</div>`;
-        return h;
+        return `<div class="pg-pestanas"><button type="button" class="activa" onclick="pgPestana(this, 'pgParteDecreto')">📄 PGIRS adoptado y cumplimiento</button><button type="button" onclick="pgPestana(this, 'pgParteIndicadores')">📊 Indicadores de la plataforma</button></div>
+            <div id="pgParteDecreto">${plan}</div><div id="pgParteIndicadores" style="display:none;">${h}</div>`;
     }
+    window.pgPestana = (b, id) => { b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('activa', x === b)); ['pgParteDecreto', 'pgParteIndicadores'].forEach(k => { const e = document.getElementById(k); if (e) e.style.display = k === id ? '' : 'none'; }); };
     const VISTAS = { pgirs: ['📘 PGIRS', vistaPGIRS, { ciclo: true, premium: true }], alcaldia: ['🏛️ Alcaldía', vistaAlcaldia, { ciclo: true, premium: true }], aseo: ['🚛 Empresa de aseo', vistaAseo, { ciclo: false, premium: true }], recicladores: ['♻️ Recicladores', vistaRecicladores, { ciclo: true, premium: true }] };
 
     async function cargarPremium() {

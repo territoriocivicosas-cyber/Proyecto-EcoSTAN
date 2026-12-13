@@ -12,6 +12,8 @@ import { crearTerritorios } from './territorios.js';
 import { crearCiudadaniaAdmin } from './ciudadania-admin.js';
 import { crearRutasEmpresa } from './rutas-empresa.js';
 import { crearEquipoOrg } from './equipo-org.js';
+import { crearPGIRS } from './pgirs.js';
+import { crearErrores, crearSeguridad } from './soporte.js';
 import { escaparHtml as escaparHTML, normalizarTexto as normTxt, fechaLocalISO as hoyLocal, alDOMListo } from '../../core/utils.js';
 
 let dependenciaUsuario = datosAdminApp().dependencia;
@@ -1104,13 +1106,12 @@ async function aplicarPermisosDependencia() {
         esSuperadmin = (dependenciaUsuario === 'superadmin' || datosAdminApp().rol === 'superadmin' || SUPERADMIN_EMAILS.includes(email));
         if (esSuperadmin) dependenciaUsuario = 'superadmin';
         console.info('[Panel] correo:', email || '(sin sesión)', '| dependencia:', dependenciaUsuario, '| superadmin:', esSuperadmin);
-        const { data: cfg } = await supabaseClient.from('config_dependencias').select('*').eq('dependencia', dependenciaUsuario).maybeSingle();
-        configDependencia = cfg || null;
+        configDependencia = null;   // "Dependencias y casos" se retiró: los permisos se fijan en Accesos y módulos
 
         alcanceActual = { limitado: false };
         if (!esSuperadmin) { const { data: al } = await supabaseClient.rpc('eco_mi_alcance'); if (al) alcanceActual = al; }
         if (alcanceActual.limitado && alcanceActual.organizacion && alcanceActual.organizacion.activo === false) { alert("La organización de tu cuenta está suspendida. Contacta al administrador."); cerrarSesion(); return; }
-        let permitidas = (cfg && Array.isArray(cfg.bandejas) && cfg.bandejas.length) ? cfg.bandejas : DEFECTO_BANDEJAS[dependenciaUsuario];
+        let permitidas = DEFECTO_BANDEJAS[dependenciaUsuario];
         if (!esSuperadmin && Array.isArray(alcanceActual.modulos) && alcanceActual.modulos.length) permitidas = alcanceActual.modulos;   // módulos fijados por el superadmin
         modulosUsuario = Array.isArray(permitidas) ? permitidas : [];
         limitarMunicipios();
@@ -1158,16 +1159,13 @@ function filtrarPorCompetencia(tabla, lista) {
     });
 }
 
-// Premium = superadmin, o la dependencia lo tiene activo, o el usuario lo tiene activo
+// Premium = superadmin o el usuario lo tiene activo (botón 💎 Premium)
 async function planPremiumActivo() {
     try { if (permisosPromesa) await permisosPromesa; } catch (e) {}
     if (esSuperadmin) return true;
     try {
-        const [dep, usr] = await Promise.all([
-            supabaseClient.from('config_dependencias').select('premium').eq('dependencia', dependenciaUsuario).maybeSingle(),
-            supabaseClient.from('usuarios_panel').select('premium').eq('email', emailActual).maybeSingle()
-        ]);
-        return !!(dep.data && dep.data.premium) || !!(usr.data && usr.data.premium);
+        const usr = await supabaseClient.from('usuarios_panel').select('premium').eq('email', emailActual).maybeSingle();
+        return !!(usr.data && usr.data.premium);
     } catch (e) { return false; }
 }
 
@@ -1202,7 +1200,7 @@ async function cargarMapaCalor() {
 }
 
 /* ---------- Panel Superadministrador ---------- */
-function cargarSuperadmin() { territorios.cargar(); territorios.montarFormUsuario(); cargarUsuariosPanel(); renderConfigDependencias(); renderConfigAlertas(); renderHistorialNotificaciones(); renderErroresApp(); cargarMantenimiento(); }
+function cargarSuperadmin() { territorios.cargar(); territorios.montarFormUsuario(); cargarUsuariosPanel(); renderConfigAlertas(); renderHistorialNotificaciones(); renderErroresApp(); cargarMantenimiento(); }
 
 async function cargarUsuariosPanel() {
     const c = document.getElementById('cuerpoUsuariosPanel');
@@ -1272,46 +1270,6 @@ async function restablecerClaveUsuario(email) {
     if (!confirm(`¿Enviar a ${email} un correo para restablecer su clave?`)) return;
     const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: RUTAS.login });
     alert(error ? "Error: " + error.message : "Correo de restablecimiento enviado.");
-}
-
-async function renderConfigDependencias() {
-    const cont = document.getElementById('configDependencias');
-    const { data } = await supabaseClient.from('config_dependencias').select('*');
-    const porDep = {};
-    (data || []).forEach(c => { porDep[c.dependencia] = c; });
-    let detectados = '';
-    try {
-        detectados = '';
-    } catch (e) {}
-    cont.innerHTML = ['alcaldia', 'aseo', 'recicladores', 'publicidad'].map(dep => {
-        const c = porDep[dep] || {};
-        const marcadas = (c.bandejas && c.bandejas.length) ? c.bandejas : DEFECTO_BANDEJAS[dep];
-        return `<div class="cfg-dependencia" id="cfg-${dep}">
-            <h4>${dep} ${porDep[dep] ? '<small style="color:#2e7d32;">✅ guardado</small>' : '<small style="color:#c62828;">⚠️ sin guardar (valores por defecto)</small>'}</h4>
-            <div class="chk-grid">${Object.entries(BANDEJAS_CONFIG).map(([k, n]) => `<label><input type="checkbox" class="cfg-bandeja" value="${k}" ${marcadas.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
-            <label style="font-size:13px; display:block; margin-bottom:12px;"><input type="checkbox" class="cfg-premium" ${c.premium ? 'checked' : ''}> 💎 Módulo Premium (KPIs + Asistente IA) para toda la dependencia</label>
-            <div class="form-banner-grid">
-                <div class="form-banner-group"><label>Tipos de residuo permitidos (separados por coma):</label><input type="text" class="cfg-residuos" value="${escaparHTML((c.tipos_residuo || []).join(', '))}" placeholder="Ej: ordinarios, escombros"></div>
-                <div class="form-banner-group"><label>Tipos de afectación / situación permitidos:</label><input type="text" class="cfg-afectacion" value="${escaparHTML((c.tipos_afectacion || []).join(', '))}" placeholder="Vacío = todos"></div>
-            </div>
-            ${detectados ? `<p style="font-size:11px; color:#777; margin-bottom:8px;">Tipos de residuo detectados: ${escaparHTML(detectados)}</p>` : ''}
-            <button type="button" class="btn-publicar-banner" onclick="guardarConfigDependencia('${dep}')">💾 Guardar ${dep}</button>
-        </div>`;
-    }).join('');
-}
-
-async function guardarConfigDependencia(dep) {
-    const card = document.getElementById('cfg-' + dep);
-    const fila = {
-        dependencia: dep,
-        bandejas: [...card.querySelectorAll('.cfg-bandeja:checked')].map(i => i.value),
-        tipos_residuo: listaCSV(card.querySelector('.cfg-residuos').value),
-        tipos_afectacion: listaCSV(card.querySelector('.cfg-afectacion').value),
-        premium: card.querySelector('.cfg-premium').checked
-    };
-    const { error } = await supabaseClient.from('config_dependencias').upsert([fila], { onConflict: 'dependencia' });
-    alert(error ? "Error: " + error.message : `Configuración de "${dep}" guardada. Los usuarios de esa dependencia la verán al recargar el panel.`);
-    if (!error) renderConfigDependencias();
 }
 
 async function alternarPremiumUsuario(id, premium) {
@@ -1444,11 +1402,12 @@ async function guardarConfigAlerta(clave, activa) {
     if (estado) { estado.textContent = activa ? '✔ Activada' : '✔ Desactivada'; setTimeout(() => { estado.textContent = ''; }, 2500); }
 }
 
-async function renderErroresApp() {
-    const c = document.getElementById('cuerpoErroresApp');
-    const { data, error } = await supabaseClient.from('errores_app').select('*').order('created_at', { ascending: false }).limit(30);
-    if (error) { c.innerHTML = `<tr><td colspan="5" style="color:red; text-align:center;">${escaparHTML(error.message)} (¿ejecutaste errores_app_supabase.sql?)</td></tr>`; return; }
-    c.innerHTML = (data || []).length ? data.map(e => `<tr><td>${new Date(e.created_at).toLocaleString()}</td><td>${escaparHTML(e.version)}</td><td>${escaparHTML(e.usuario_email || 'anónimo')}</td><td>${escaparHTML(e.pantalla)}</td><td>${escaparHTML(e.mensaje)}<br><small style="color:#777;">${escaparHTML((e.dispositivo || '').slice(0, 90))}</small></td></tr>`).join('') : `<tr><td colspan="5" style="text-align:center;">Sin errores registrados. ✅</td></tr>`;
+// Errores de la app y Ciberseguridad (soporte.js)
+let soporteErrores = null, soporteSeguridad = null;
+function renderErroresApp() {
+    if (!soporteErrores) soporteErrores = crearErrores({ db: supabaseClient, esc: escaparHTML, email: () => emailActual });
+    if (!soporteSeguridad) soporteSeguridad = crearSeguridad({ db: supabaseClient, esc: escaparHTML });
+    soporteErrores.pintar(); soporteSeguridad.pintar(false);
 }
 
 async function renderHistorialNotificaciones() {
@@ -1559,9 +1518,9 @@ const MENU_AREAS = [
         { v: 'superadmin_panel', sec: 'organizaciones', ico: '🏢', t: 'Organizaciones' },
         { v: 'superadmin_panel', sec: 'accesos', ico: '🔑', t: 'Accesos y módulos' },
         { v: 'superadmin_panel', sec: 'usuarios', ico: '🛡️', t: 'Usuarios del panel' },
-        { v: 'superadmin_panel', sec: 'dependencias', ico: '🧭', t: 'Dependencias y casos' },
         { v: 'superadmin_panel', sec: 'alertas', ico: '🔔', t: 'Alertas y notificaciones' },
         { v: 'superadmin_panel', sec: 'errores', ico: '🛠️', t: 'Errores de la app' },
+        { v: 'superadmin_panel', sec: 'seguridad', ico: '🛡️', t: 'Ciberseguridad' },
         { v: 'superadmin_panel', sec: 'mantenimiento', ico: '🧹', t: 'Mantenimiento' }] }
 ];
 const COLUMNAS_RESUMEN = {
@@ -2538,7 +2497,8 @@ const analitica = crearAnalitica({
     esc: escaparHTML, norm: normTxt, tablas: TABLAS_REPORTES, nombres: NOMBRES_TABLAS,
     umbral: () => UMBRAL_EFICIENCIA, rol: () => ({ superadmin: esSuperadmin, dep: dependenciaUsuario }),
     filtros: () => ({ mun: document.getElementById('filtroMunicipio').value, d1: document.getElementById('filtroFechaInicio').value, d2: document.getElementById('filtroFechaFin').value }),
-    puede: v => bandejaDisponible(v), competencia: filtrarPorCompetencia, bitacora: () => renderBitacora(null), crearRuta: crearRutaSugerida, fmtHoras: formatoHoras, alcance: () => alcanceActual
+    puede: v => bandejaDisponible(v), competencia: filtrarPorCompetencia, bitacora: () => renderBitacora(null), crearRuta: crearRutaSugerida, fmtHoras: formatoHoras, alcance: () => alcanceActual,
+    pgirs: crearPGIRS({ db: supabaseClient, esc: escaparHTML, email: () => emailActual })
 });
 const rutasEmpresa = crearRutasEmpresa({
     db: supabaseClient, esc: escaparHTML, alcance: () => alcanceActual, email: () => emailActual,
@@ -3022,7 +2982,6 @@ Object.assign(window, {
     enviarMensajeAdmin,
     exportarExcel,
     guardarConfigAlerta,
-    guardarConfigDependencia,
     limpiarFiltros,
     refrescarYVerAlerta,
     renderizarRutas,

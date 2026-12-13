@@ -18,7 +18,13 @@ const CICLOGO_FUNCIONES = 'https://zzeakssbqfkaspbgkrsf.supabase.co/functions/v1
 const CICLOGO_ANON = '';   // PEGA AQUÍ la clave pública (sb_publishable_...) del proyecto CicloGo
 
 export async function rpcEco(nombre, params) {
-    const { data, error } = await supabaseClient.rpc(nombre, params || {});
+    let { data, error } = await supabaseClient.rpc(nombre, params || {});
+    // La app recuerda al usuario pero la sesión de Supabase venció: se intenta renovar una vez
+    if (error && /permission denied|JWT|Inicia sesi/i.test(error.message || '')) {
+        const r = await supabaseClient.auth.refreshSession().catch(() => ({ error: true }));
+        if (!r || r.error || !r.data || !r.data.session) { const e = new Error('Tu sesión venció. Cierra sesión y vuelve a entrar para ver tu progreso.'); e.sesionVencida = true; throw e; }
+        ({ data, error } = await supabaseClient.rpc(nombre, params || {}));
+    }
     if (error) throw error;
     // El saldo que se muestra y se puede gastar es el VIGENTE (los puntos duran 90 días)
     if (nombre === 'eco_resumen' && data) {

@@ -227,11 +227,6 @@
                 <h3>🔑 Accesos y módulos por usuario</h3>
                 <div id="terrAccesos">Cargando…</div>
             </div>
-            <div class="card-admin-banner" data-sec="dependencias">
-                <h3>🧭 Configuración y Enrutamiento por Dependencia</h3>
-                <p style="font-size:12px; color:#666; margin-bottom:12px;">Define qué bandejas ve cada dependencia y qué tipos de reporte le llegan. Campos de tipos vacíos = todos.</p>
-                <div id="configDependencias">Cargando...</div>
-            </div>
             <div class="card-admin-banner" data-sec="alertas">
                 <h3>🔔 Alertas y Notificaciones</h3>
                 <p style="font-size:12px; color:#666; margin-bottom:12px;">Las alertas se envían de forma automática cuando la Alcaldía, la Empresa de Aseo o los Recicladores hacen cambios. Aquí solo puedes habilitarlas o deshabilitarlas; el cambio se guarda al instante.</p>
@@ -243,12 +238,12 @@
                 </table></div>
             </div>
             <div class="card-admin-banner" data-sec="errores">
-                <h3>🛠️ Errores reportados por la app</h3>
-                <p style="font-size:12px; color:#666; margin-bottom:10px;">Cada error que ocurre en el celular de un ciudadano se registra aquí con la versión de la app, la pantalla y el usuario.</p>
-                <div style="overflow-x:auto;"><table>
-                    <thead><tr><th>Fecha</th><th>Versión</th><th>Usuario</th><th>Pantalla</th><th>Mensaje</th></tr></thead>
-                    <tbody id="cuerpoErroresApp"><tr><td colspan="5" style="text-align:center;">Cargando...</td></tr></tbody>
-                </table></div>
+                <h3>🛠️ Errores de la app: diagnóstico y solución</h3>
+                <div id="erroresApp">Cargando...</div>
+            </div>
+            <div class="card-admin-banner" data-sec="seguridad" style="border-left-color:#1e3a8a;">
+                <h3>🛡️ Ciberseguridad</h3>
+                <div id="panelSeguridad">Cargando...</div>
             </div>
             <div class="card-admin-banner" data-sec="mantenimiento" style="border-left-color:#c62828;">
                 <h3>🧹 Mantenimiento</h3>
@@ -393,7 +388,7 @@
         <div id="panelPremium" style="display: none;">
             <div id="notaPremiumAdmin" class="card-admin-banner" style="display:none; border-left-color:#f9a825;" >
                 <h3>💎 Módulo Premium (KPIs + Asistente IA)</h3>
-                <p style="font-size:13px; color:#555; line-height:1.5;">Se activa <strong>por dependencia</strong> (casilla "Módulo Premium" dentro de su tarjeta de configuración) o <strong>por usuario</strong> (botón "💎 Premium" en la tabla de usuarios). El superadmin siempre lo ve activo. Con cualquiera de las dos opciones encendida, la cuenta lo recibe.</p>
+                <p style="font-size:13px; color:#555; line-height:1.5;">Se activa <strong>por usuario</strong> con el botón "💎 Premium" en la tabla de Usuarios del panel. El superadmin siempre lo ve activo.</p>
             </div>
             <div id="avisoPremium" class="card-admin-banner" style="display: none; border-left-color: #f9a825;">
                 <h3>🔒 Módulo Premium</h3>

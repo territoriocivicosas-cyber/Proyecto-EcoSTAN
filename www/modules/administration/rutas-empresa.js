@@ -23,7 +23,7 @@ export function crearRutasEmpresa(ctx) {
         .replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).map(w => ROM[w] ? String(ROM[w]) : w).filter(w => !VACIAS.has(w)).join('').replace(/s\b/g, '');
     const aviso = (id, t, ok) => { const e = el(id); if (e) { e.textContent = t || ''; e.style.color = ok ? '#15803d' : (ok === null ? '#555' : '#b91c1c'); } };
     const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
-    const fmtHora = iso => iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' }) : '—';
+    const fmtHora = iso => iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Bogota' }) : '—';
     const haceMin = iso => { if (!iso) return 'sin señal'; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'ahora' : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h ${m % 60} min`; };
     const abrevDias = d => (d || []).map(x => x.slice(0, 3)).join('-');
 
@@ -479,7 +479,9 @@ export function crearRutasEmpresa(ctx) {
     }
 
     // ---- Horas (jornadas)
-    const horasDe = j => { const fin = j.fin ? new Date(j.fin) : new Date(); const desc = j.minutos_descanso + (j.descanso_desde ? (Date.now() - new Date(j.descanso_desde)) / 60000 : 0); return Math.max(0, (fin - new Date(j.inicio)) / 3600000 - desc / 60); };
+    // Una jornada abierta de un día anterior (nadie marcó Terminar) cuenta máximo 12 horas
+    const finDe = j => j.fin ? new Date(j.fin) : (j.fecha === hoy() ? new Date() : new Date(Math.min(Date.now(), new Date(j.inicio).getTime() + 12 * 3600e3)));
+    const horasDe = j => { const fin = finDe(j); const desc = j.minutos_descanso + (j.descanso_desde && j.fecha === hoy() ? (Date.now() - new Date(j.descanso_desde)) / 60000 : 0); return Math.max(0, (fin - new Date(j.inicio)) / 3600000 - desc / 60); };
     async function jornadasEntre(d1, d2) {
         const { data, error } = await db.from('barrido_jornadas').select('*').gte('fecha', d1).lte('fecha', d2).order('inicio').limit(5000);
         if (error) throw error;
@@ -521,14 +523,18 @@ export function crearRutasEmpresa(ctx) {
     }
     function medir(meta, js, rango) {
         const ops = operarios.filter(o => o.activo && (meta.alcance === 'empresa' ? o.organizacion_id === meta.organizacion_id : meta.alcance === 'cuadrilla' ? o.cuadrilla_id === meta.cuadrilla_id : o.id === meta.operario_id));
+        return calcular(meta.indicador, ops, js, rango, meta.alcance === 'operario', meta.alcance === 'cuadrilla' ? cuadrillas.filter(c => c.id === meta.cuadrilla_id) : null);
+    }
+    // Calcula un indicador para un grupo de personas en un rango de fechas
+    function calcular(indicador, ops, js, rango, porOperario, qsFijas) {
         const ids = new Set(ops.map(o => o.id));
         const mis = js.filter(j => ids.has(j.operario_id));
         const nOps = Math.max(1, ops.length);
-        switch (meta.indicador) {
-            case 'horas_efectivas': return mis.reduce((a, j) => a + horasDe(j), 0) / (meta.alcance === 'operario' ? 1 : nOps);
+        switch (indicador) {
+            case 'horas_efectivas': return mis.reduce((a, j) => a + horasDe(j), 0) / (porOperario ? 1 : nOps);
             case 'km_barridos': return mis.reduce((a, j) => a + Number(j.metros_recorridos || 0), 0) / 1000;
             case 'barrios_cubiertos': return new Set(mis.flatMap(j => j.barrios_cubiertos || [])).size;
-            case 'asistencia': return 100 * new Set(mis.map(j => j.operario_id + '|' + j.fecha)).size / (nOps * rango.habiles);
+            case 'asistencia': return ops.length ? 100 * new Set(mis.map(j => j.operario_id + '|' + j.fecha)).size / (nOps * rango.habiles) : null;
             case 'puntualidad': {
                 const conHora = mis.map(j => { const q = cuadrillas.find(c => c.id === j.cuadrilla_id); const p = q && planesBarrido.find(x => x.id === q.plan_id); return p && p.hora ? { j, hora: p.hora } : null; }).filter(Boolean);
                 if (!conHora.length) return null;
@@ -536,19 +542,99 @@ export function crearRutasEmpresa(ctx) {
                 return 100 * ok / conHora.length;
             }
             case 'cumplimiento_ruta': {
-                const qs = meta.alcance === 'cuadrilla' ? cuadrillas.filter(c => c.id === meta.cuadrilla_id) : cuadrillas.filter(c => ops.some(o => o.cuadrilla_id === c.id));
+                const qs = qsFijas || cuadrillas.filter(c => ops.some(o => o.cuadrilla_id === c.id));
                 const pcts = [];
                 qs.forEach(q => { const p = planesBarrido.find(x => x.id === q.plan_id); if (!p || !(p.barrios || []).length) return;
-                    const porDia = new Map(); mis.filter(j => j.cuadrilla_id === q.id).forEach(j => { const s = porDia.get(j.fecha) || new Set(); (j.barrios_cubiertos || []).forEach(b => s.add(b)); porDia.set(j.fecha, s); });
-                    porDia.forEach(s => pcts.push(100 * p.barrios.filter(b => s.has(b.barrio)).length / p.barrios.length)); });
+                    const porDia = new Map(); mis.filter(j => j.cuadrilla_id === q.id).forEach(j => { const st = porDia.get(j.fecha) || new Set(); (j.barrios_cubiertos || []).forEach(b => st.add(b)); porDia.set(j.fecha, st); });
+                    porDia.forEach(st => pcts.push(100 * p.barrios.filter(b => st.has(b.barrio)).length / p.barrios.length)); });
                 return pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
             }
         }
         return null;
     }
+
+    // ---- Tablero de desempeño (cuadros para decidir)
+    let periodoTablero = 7;
+    const diaIso = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(d);
+    const semaforo = (v, verde, amarillo, alReves) => v == null ? 'gris' : (alReves ? (v <= verde ? 'verde' : v <= amarillo ? 'ambar' : 'rojo') : (v >= verde ? 'verde' : v >= amarillo ? 'ambar' : 'rojo'));
+    const cuadro = (ico, titulo, valor, unidad, sem, explica, detalle) => `<div class="re-cuadro ${sem}"><div class="re-cuadro-top"><span>${ico} ${titulo}</span><i></i></div>
+        <b>${valor == null ? '—' : valor}<small>${valor == null ? '' : unidad}</small></b><p>${explica}</p>${detalle ? `<small class="re-cuadro-det">${detalle}</small>` : ''}</div>`;
+    async function pintarTablero() {
+        const cont = el('mtResumen'); if (!cont) return;
+        cont.innerHTML = '<p class="rt-ayuda">Calculando el tablero...</p>';
+        const fin = new Date(hoy() + 'T12:00:00'), ini = new Date(fin); ini.setDate(fin.getDate() - (periodoTablero - 1));
+        const dias = []; for (let d = new Date(ini); d <= fin; d.setDate(d.getDate() + 1)) dias.push(diaIso(d));
+        const habiles = Math.max(1, dias.filter(x => new Date(x + 'T12:00:00').getDay() !== 0).length);
+        let js;
+        try { js = await jornadasEntre(dias[0], dias[dias.length - 1]); } catch (e) { cont.innerHTML = `<p style="color:#b91c1c;">${esc(e.message)}</p>`; return; }
+        const activos = operarios.filter(o => o.activo), rango = { habiles };
+        const t = TX(), grupoMin = t.grupo.toLowerCase();
+        const horasTot = js.reduce((a, j) => a + horasDe(j), 0);
+        const minTot = js.reduce((a, j) => a + Math.max(0, (finDe(j) - new Date(j.inicio)) / 60000), 0);
+        const minDesc = js.reduce((a, j) => a + Number(j.minutos_descanso || 0), 0);
+        const kmTot = js.reduce((a, j) => a + Number(j.metros_recorridos || 0), 0) / 1000;
+        const conJornada = new Set(js.map(j => j.operario_id));
+        const asis = calcular('asistencia', activos, js, rango);
+        const horasJ = js.length ? horasTot / js.length : null;
+        const desc = minTot ? 100 * minDesc / minTot : null;
+        const kmP = conJornada.size ? kmTot / conJornada.size : null;
+        const cumpl = calcular('cumplimiento_ruta', activos, js, rango);
+        const punt = calcular('puntualidad', activos, js, rango);
+        const enLinea = activos.filter(o => o.estado === 'en_linea').length;
+        const olvidadas = js.filter(j => !j.fin && j.fecha < hoy()).length;
+        const sinRuta = cuadrillas.filter(q => q.activo && !q.plan_id).length;
+        const f1 = v => v == null ? null : v.toFixed(1), f0 = v => v == null ? null : Math.round(v);
+        const per = periodoTablero === 1 ? 'hoy' : `en los últimos ${periodoTablero} días`;
+
+        // Ranking por cuadrilla / tripulación
+        const filas = cuadrillas.filter(q => q.activo).map(q => {
+            const ops = activos.filter(o => o.cuadrilla_id === q.id), ids = new Set(ops.map(o => o.id)), mj = js.filter(j => ids.has(j.operario_id));
+            const c = calcular('cumplimiento_ruta', ops, js, rango, false, [q]), a = calcular('asistencia', ops, js, rango);
+            const nota = c != null ? c : a;
+            return { q, n: ops.length, a, c, h: mj.length ? mj.reduce((x, j) => x + horasDe(j), 0) / mj.length : null, km: mj.reduce((x, j) => x + Number(j.metros_recorridos || 0), 0) / 1000, nota };
+        }).sort((x, y) => (y.nota ?? -1) - (x.nota ?? -1));
+
+        // Tendencia diaria
+        const porDia = dias.map(d => { const jd = js.filter(j => j.fecha === d); return { d, h: jd.reduce((a, j) => a + horasDe(j), 0), p: new Set(jd.map(j => j.operario_id)).size }; });
+        const maxH = Math.max(1, ...porDia.map(x => x.h));
+
+        // Alertas y recomendaciones
+        const alertas = [];
+        filas.filter(r => r.c != null && r.c < 70).forEach(r => alertas.push(['rojo', `<b>${esc(r.q.nombre)}</b> cubrió solo el ${Math.round(r.c)}% de los barrios de su ruta. Revisa si la ruta es muy larga o si falta personal.`]));
+        filas.filter(r => r.a != null && r.a < 80 && r.n).forEach(r => alertas.push(['ambar', `<b>${esc(r.q.nombre)}</b> tiene asistencia del ${Math.round(r.a)}% ${per}.`]));
+        if (desc != null && desc > 20) alertas.push(['ambar', `El descanso es el ${Math.round(desc)}% del tiempo de jornada (lo normal es hasta 15%).`]);
+        if (olvidadas) alertas.push(['ambar', `Hay ${olvidadas} jornada(s) de días anteriores que nadie cerró en CicloGo. Recuérdale al personal marcar <b>Terminar</b>.`]);
+        const ausentes = activos.filter(o => !conJornada.has(o.id));
+        if (ausentes.length && periodoTablero > 1) alertas.push(['ambar', `${ausentes.length} persona(s) activas no tuvieron ninguna jornada ${per}: ${ausentes.slice(0, 5).map(o => esc(o.nombre)).join(', ')}${ausentes.length > 5 ? '…' : ''}. ¿Siguen trabajando?`]);
+        if (sinRuta) alertas.push(['gris', `${sinRuta} ${grupoMin}(s) sin ruta asignada: sin ruta no se puede medir el cumplimiento.`]);
+        if (pendientes.length) alertas.push(['ambar', `${pendientes.length} registro(s) de CicloGo esperan aprobación en <b>Por aprobar</b>.`]);
+        if (!alertas.length && js.length) alertas.push(['verde', 'Todo en orden: no hay alertas en este periodo.']);
+
+        cont.innerHTML = `<div class="re-periodo">${[[1, 'Hoy'], [7, '7 días'], [30, '30 días']].map(([n, tx]) => `<button type="button" class="${n === periodoTablero ? 'activo' : ''}" onclick="reTableroPeriodo(${n})">${tx}</button>`).join('')}</div>
+          <div class="re-cuadros">
+            ${cuadro('🙋', 'Asistencia', f0(asis), '%', semaforo(asis, 95, 85), 'Personas que trabajaron ÷ personas activas por día hábil.', `${conJornada.size} de ${activos.length} personas trabajaron ${per}`)}
+            ${cuadro('🗺️', 'Cumplimiento de ruta', f0(cumpl), '%', semaforo(cumpl, 90, 70), 'Barrios de la ruta asignada que se cubrieron cada día.', cumpl == null ? 'Asigna rutas para medirlo' : '')}
+            ${cuadro('⏱️', 'Horas efectivas por jornada', f1(horasJ), ' h', semaforo(horasJ, 7, 6), 'Tiempo trabajado sin contar descansos.', `${f1(horasTot) || 0} h en total`)}
+            ${cuadro('⏰', 'Puntualidad', f0(punt), '%', semaforo(punt, 90, 75), 'Jornadas iniciadas a tiempo (hasta 10 min después de la hora de la ruta).', '')}
+            ${cuadro('☕', 'Tiempo en descanso', f0(desc), '%', semaforo(desc, 15, 20, true), 'Parte de la jornada en descanso. Ideal: 15% o menos.', `${Math.round(minDesc)} min en total`)}
+            ${cuadro('📏', 'Km por persona', f1(kmP), ' km', kmP == null ? 'gris' : 'azul', 'Recorrido promedio de cada persona en el periodo.', `${f1(kmTot) || 0} km en total`)}
+            ${cuadro('🟢', 'En línea ahora', enLinea, '', enLinea ? 'verde' : 'gris', 'Personas con la jornada iniciada en este momento.', `de ${activos.length} activas`)}
+            ${cuadro('⚠️', 'Jornadas sin cerrar', olvidadas, '', olvidadas ? 'ambar' : 'verde', 'Jornadas de días anteriores que no se terminaron.', '')}
+          </div>
+          <div class="re-dos">
+            <div><h4>🔔 Para decidir</h4><ul class="re-alertas">${alertas.map(([c, tx]) => `<li class="${c}">${tx}</li>`).join('') || '<li class="gris">Aún no hay jornadas en este periodo.</li>'}</ul></div>
+            <div><h4>📈 Horas trabajadas por día</h4><div class="re-tend">${porDia.map(x => `<div title="${x.d}: ${x.h.toFixed(1)} h · ${x.p} persona(s)"><span style="height:${Math.max(2, 100 * x.h / maxH)}%"></span><small>${x.d.slice(8)}</small></div>`).join('')}</div></div>
+          </div>
+          <h4>🏆 Ranking de ${t.grupos.toLowerCase()}</h4>
+          <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th></th><th>${t.grupo}</th><th>Personas</th><th>Asistencia</th><th>Cumplimiento de ruta</th><th>Horas por jornada</th><th>Km</th></tr></thead><tbody>
+            ${filas.map((r, i) => { const sc = semaforo(r.c != null ? r.c : r.a, 90, 70); return `<tr><td><span class="re-sem ${sc}"></span></td><td><b>${i + 1}. ${esc(r.q.nombre)}</b>${r.q.vehiculo_placa ? ` <small>· ${esc(r.q.vehiculo_placa)}</small>` : ''}</td><td>${r.n}</td><td>${r.a == null ? '—' : Math.round(r.a) + '%'}</td><td>${r.c == null ? '<small>sin ruta</small>' : Math.round(r.c) + '%'}</td><td>${r.h == null ? '—' : r.h.toFixed(1) + ' h'}</td><td>${r.km.toFixed(1)}</td></tr>`; }).join('') || `<tr><td colspan="7" class="rt-vacio">Crea ${grupoMin}s para ver el ranking.</td></tr>`}
+          </tbody></table></div>`;
+    }
     async function pintarMetas() {
         const c = el('reBarridoCont');
-        c.innerHTML = `<form class="form-banner-grid" onsubmit="event.preventDefault(); reMetaGuardar()">
+        c.innerHTML = `<h4 class="re-sub">📊 Tablero de desempeño</h4><div id="mtResumen"></div>
+            <h4 class="re-sub">🎯 Metas propias</h4>
+            <form class="form-banner-grid" onsubmit="event.preventDefault(); reMetaGuardar()">
               <div class="form-banner-group"><label>Nombre de la meta</label><input id="mtNombre" required maxlength="80" placeholder="Ej: 7 horas efectivas por operario"></div>
               <div class="form-banner-group"><label>Indicador</label><select id="mtInd">${Object.entries(INDICADORES).map(([k, v]) => `<option value="${k}">${v[0]} (${v[1]})</option>`).join('')}</select></div>
               <div class="form-banner-group"><label>Aplica a</label><select id="mtAlcance" onchange="reMetaAlcance()"><option value="cuadrilla">${TX().grupo === 'Tripulación' ? 'Una tripulación' : 'Una cuadrilla'}</option><option value="operario">Una persona</option><option value="empresa">Toda la empresa</option></select></div>
@@ -561,6 +647,7 @@ export function crearRutasEmpresa(ctx) {
             <p class="rt-ayuda">Las metas se miden solas con lo que reporta CicloGo. Horas y km: promedio por operario (o total del operario). Asistencia: días con jornada ÷ días hábiles. Puntualidad: jornadas iniciadas hasta 10 min después de la hora de la ruta. Cumplimiento de ruta: % de barrios de la ruta asignada que la cuadrilla cubrió cada día.</p>
             <div id="mtTablero">Calculando...</div>`;
         alcanceMeta();
+        pintarTablero();
         const { data: metas } = await db.from('barrido_metas').select('*').eq('activo', true).eq('area', areaActual).order('created_at');
         const cache = {};
         const tarjetas = [];
@@ -612,7 +699,7 @@ export function crearRutasEmpresa(ctx) {
         reBarrido: pintarBarrido, reCuadrillaGuardar: guardarCuadrilla, reCuadrillaCampo: campoCuadrilla, reCuadrillaBorrar: borrarCuadrilla,
         reOperarioGuardar: guardarOperario, reOperarioCampo: campoOperario, reOperarioCodigo: codigoOperario, reOperarioBorrar: borrarOperario,
         reOperariosFiltrar: filtrarOperarios, reOperariosCSV: csvOperarios, reVivoPintar: () => pintarVivoDatos(false), reVivoRastro: rastro,
-        reHorasPintar: pintarHorasTabla, reHorasCSV: csvHoras, reMetaGuardar: guardarMeta, reMetaBorrar: borrarMeta, reMetaAlcance: alcanceMeta, reAprobar: aprobar, reRechazar: rechazar
+        reHorasPintar: pintarHorasTabla, reHorasCSV: csvHoras, reMetaGuardar: guardarMeta, reMetaBorrar: borrarMeta, reMetaAlcance: alcanceMeta, reAprobar: aprobar, reRechazar: rechazar, reTableroPeriodo: n => { periodoTablero = n; pintarTablero(); }
     });
 
     return { pintarImportar, pintarBarrido, cargarEmpresas, selectorEmpresa, nombreEmpresa, empresas: () => empresas, miEmpresa };

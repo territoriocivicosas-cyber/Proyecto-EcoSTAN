@@ -1,6 +1,6 @@
 // Sube este número cada vez que cambies archivos de la app,
 // así el navegador sabe que debe reemplazar la caché vieja.
-const CACHE_NAME = 'ecostan-store-v14';
+const CACHE_NAME = 'ecostan-store-v15';
 
 const ARCHIVOS_PARA_CACHE = [
   '/',

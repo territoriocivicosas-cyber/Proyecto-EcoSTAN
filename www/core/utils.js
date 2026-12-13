@@ -92,6 +92,7 @@ let erroresRegistrados = 0;
 const erroresRecientes = {};
 
 export async function registrarErrorApp(origen, err) {
+    if (err && err.sesionVencida) return;   // no es una falla de la app: el usuario debe volver a iniciar sesión
     try {
         const mensaje = String((err && err.message) || err || 'Error desconocido').slice(0, 300);
         console.error(`[${origen}]`, err);

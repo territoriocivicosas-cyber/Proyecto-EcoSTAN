@@ -191,28 +191,18 @@ export function crearTerritorios(ctx) {
     /* ---------- Alta de cliente desde "Usuarios del panel" ---------- */
     const DEP = { alcaldia: 'alcaldia', empresa_aseo_publica: 'aseo', empresa_aseo_privada: 'aseo', eca_publica: 'recicladores', eca_privada: 'recicladores', asociacion_recicladores: 'recicladores', autoridad_ambiental: 'alcaldia', otra: 'alcaldia' };
     const ESCLIENTE = ['empresa_aseo_publica', 'empresa_aseo_privada', 'eca_publica', 'eca_privada', 'asociacion_recicladores'];
+    // Las organizaciones se crean en 🏢 Organizaciones; aquí solo se elige una existente
     async function montarFormUsuario() {
         const c = el('usrOrgBloque'); if (!c) return;
-        const e = await cargarTodo(); if (e) { c.innerHTML = `<p style="color:#b91c1c;font-size:12px;">${esc(e)} (¿ejecutaste el SQL 30 y 32?)</p>`; return; }
-        const cic = await cargarCiclo();
+        const e = await cargarTodo(); if (e) { c.innerHTML = `<p style="color:#b91c1c;font-size:12px;">${esc(e)}</p>`; return; }
         c.innerHTML = `<div class="form-banner-grid"><div class="form-banner-group"><label>Organización (cliente)</label>
-            <select id="usrOrg"><option value="__nueva">➕ Nueva organización (llenar datos abajo)</option><option value="">— Sin organización (ve todo; solo equipo interno) —</option>${orgs.filter(o => o.activo).map(o => `<option value="${o.id}">${esc(o.nombre)} · ${TIPOS[o.tipo]}</option>`).join('')}</select></div></div>
-          <div id="usrOrgNueva" style="border:1px dashed #9ca3af;border-radius:8px;padding:10px;margin-bottom:10px;">
-            <h4 style="margin:0 0 8px;">Datos de identificación de la organización</h4>
-            <div class="form-banner-grid"><div class="form-banner-group"><label>Tipo *</label><select id="uoTipo">${Object.entries(TIPOS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-              ${camposOrg('uo')}
-              <div class="form-banner-group"><label>Empresa en CicloGo (si ya existe allí)</label><select id="uoCiclo"><option value="">— Ninguna —</option>${(cic.empresas || []).map(x => `<option value="${esc(String(x.id))}">${esc(x.nombre || x.id)}</option>`).join('')}</select></div></div>
-            <label style="font-size:13px;font-weight:600;">Municipios donde opera / que verá *</label>
-            <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0;">${muns.filter(m => m.activo).map(m => `<label style="font-size:13px;"><input type="checkbox" class="uoMun" value="${esc(m.nombre)}"> ${esc(m.nombre)}</label>`).join('')}</div></div>`;
-        const sel = el('usrOrg'), dep = el('usrDependencia'), tipo = el('uoTipo');
-        const fijarDep = k => { if (dep && DEP[k]) dep.value = DEP[k]; };
-        sel.onchange = () => { el('usrOrgNueva').style.display = sel.value === '__nueva' ? '' : 'none'; const o = orgDe(sel.value); if (o) fijarDep(o.tipo); else if (sel.value === '__nueva') fijarDep(tipo.value); };
-        tipo.onchange = () => fijarDep(tipo.value); fijarDep(tipo.value);
-        // el nombre de la cuenta se llena solo con la razón social
-        const nom = el('usrNombre'), rs = el('uo-nombre'); if (nom && rs) rs.oninput = () => { if (!nom.dataset.manual) nom.value = rs.value; }; if (nom) nom.oninput = () => { nom.dataset.manual = '1'; };
+            <select id="usrOrg"><option value="">— Sin organización (ve todo; solo equipo interno) —</option>${orgs.filter(o => o.activo).map(o => `<option value="${o.id}">${esc(o.nombre)} · ${TIPOS[o.tipo]}</option>`).join('')}</select>
+            <small style="color:#64748b;">¿No está en la lista? Créala primero en <b>🏢 Organizaciones</b>.</small></div></div>`;
+        const sel = el('usrOrg'), dep = el('usrDependencia');
+        sel.onchange = () => { const o = orgDe(sel.value); if (o && dep && DEP[o.tipo]) dep.value = DEP[o.tipo]; };
     }
     function validarFormUsuario() {
-        if (!el('usrOrg') || el('usrOrg').value !== '__nueva') return null;
+        if (!el('usrOrg') || el('usrOrg').value !== '__nueva') return null;   // ya no se crean organizaciones desde aquí
         const f = faltaOrg(leerOrg('uo')); if (f) return f;
         if (!document.querySelector('.uoMun:checked')) return 'Marca al menos un municipio de la organización.';
         return null;

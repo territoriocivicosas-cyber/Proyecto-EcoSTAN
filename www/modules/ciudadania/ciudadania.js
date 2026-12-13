@@ -150,7 +150,7 @@ function elegirCategoria(id) {
 async function prepararPasoLugar() {
     const usuario = datosUsuarioApp();
     const res = estadoCA.residencia;
-    const mun = cache.municipios.find(m => norm(m.nombre) === norm(usuario.municipio));
+    const mun = (cache.municipios || []).find(m => norm(m.nombre) === norm(usuario.municipio));
 
     res.municipioId = mun ? mun.id : null;
     res.municipioNombre = mun ? mun.nombre : (usuario.municipio || '');
@@ -213,7 +213,7 @@ function marcarModo(modo) {
 
 async function cambiarMunicipio() {
     const select = $('caMunicipio');
-    const mun = cache.municipios.find(m => String(m.id) === select?.value);
+    const mun = (cache.municipios || []).find(m => String(m.id) === select?.value);
     const input = $('caBarrio');
     if (input && input.dataset.municipio && input.dataset.municipio !== select?.value && !estadoCA.desdeGPS) { input.value = ''; quitarPunto(); }
     if (input) input.dataset.municipio = select?.value || '';
@@ -309,7 +309,7 @@ async function confirmarLugar() {
         return pasarAPreguntas();
     } else {
         const select = $('caMunicipio');
-        const mun = cache.municipios.find(m => String(m.id) === select?.value);
+        const mun = (cache.municipios || []).find(m => String(m.id) === select?.value);
         if (!mun) { mostrarToast('Selecciona el municipio.'); return; }
         lugar.municipioId = mun.id;
         lugar.municipioNombre = mun.nombre;
