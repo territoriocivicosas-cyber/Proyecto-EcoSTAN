@@ -108,6 +108,7 @@
           : 'No se pudo guardar: ' + error.message;
         bG.disabled = false; return;
       }
+      if (crear && query.get('panel') === '1') { mostrado = true; await db.auth.signOut().catch(() => {}); pinta('✅', '¡Tu cuenta del panel está lista!', 'Ya puedes entrar al Centro de Mando de EcoSTAN con tu correo y la contraseña que acabas de crear.', '<p style="margin-top:14px;"><a href="https://territoriocivico.com/acceso" style="display:inline-block;background:#2e7d32;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:700;">Entrar al panel</a></p>'); return; }
       if (crear) { cuentaActivada(); return; }
       await db.auth.signOut().catch(() => {});
       pinta('✅', '¡Contraseña actualizada!', 'Ya puedes volver a la app de EcoSTAN e iniciar sesión con tu nueva contraseña.');

@@ -3,7 +3,7 @@
    1) Importar: la empresa sube el PDF de frecuencias y horarios (recolección o barrido). La función
       importar-rutas-pdf lo lee con IA, aquí se emparejan los sectores con los barrios del mapa,
       se muestra el resumen y, al aceptar, se crean las rutas (rutas_planes).
-   2) Barrido: cuadrillas, operarios (entran a CicloGo con un código), mapa en vivo
+   2) Personal de campo (área barrido o recolección): cuadrillas / tripulaciones, operarios, aprobación de registros de CicloGo (entran a CicloGo con un código), mapa en vivo
       (en línea / descanso / desconectado), horas trabajadas y metas con % de cumplimiento.
    ============================================================ */
 export function crearRutasEmpresa(ctx) {
@@ -14,7 +14,7 @@ export function crearRutasEmpresa(ctx) {
     const COLORES = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#db2777', '#65a30d', '#ca8a04', '#4f46e5', '#0d9488', '#be123c'];
     const ESTADOS_OP = { en_linea: ['🟢', 'En línea', '#16a34a'], descanso: ['🟡', 'En descanso', '#d97706'], desconectado: ['⚪', 'Desconectado', '#94a3b8'] };
     const INDICADORES = {
-        horas_efectivas: ['Horas efectivas trabajadas', 'h'], km_barridos: ['Kilómetros barridos', 'km'], barrios_cubiertos: ['Barrios cubiertos', 'barrios'],
+        horas_efectivas: ['Horas efectivas trabajadas', 'h'], km_barridos: ['Kilómetros recorridos', 'km'], barrios_cubiertos: ['Barrios cubiertos', 'barrios'],
         asistencia: ['Asistencia', '%'], puntualidad: ['Puntualidad al inicio', '%'], cumplimiento_ruta: ['Cumplimiento de la ruta asignada', '%']
     };
     const ROM = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
@@ -254,34 +254,47 @@ export function crearRutasEmpresa(ctx) {
     }
 
     /* ================= 2) BARRIDO ================= */
-    let tabBarrido = 'vivo', cuadrillas = [], operarios = [], planesBarrido = [], mapaVivo = null, capaVivo = null, capaRastro = null, canal = null, relojVivo = null;
+    let tabBarrido = 'vivo', areaActual = 'barrido', pendientes = [], cuadrillas = [], operarios = [], planesBarrido = [], mapaVivo = null, capaVivo = null, capaRastro = null, canal = null, relojVivo = null;
 
     async function cargarBarrido() {
         const [c, o, p] = await Promise.all([
-            db.from('barrido_cuadrillas').select('*').order('nombre'),
-            db.from('barrido_operarios').select('*').order('nombre'),
-            db.from('rutas_planes').select('id,nombre,municipio,dias,hora,hora_fin,barrios,organizacion_id,servicio').eq('servicio', 'barrido').order('nombre')
+            db.from('barrido_cuadrillas').select('*').eq('area', areaActual).order('nombre'),
+            db.from('barrido_operarios').select('*').eq('area', areaActual).order('nombre'),
+            db.from('rutas_planes').select('id,nombre,municipio,dias,hora,hora_fin,barrios,organizacion_id,servicio').eq('servicio', areaActual === 'recoleccion' ? 'recoleccion' : 'barrido').order('nombre')
         ]);
         const err = [c, o, p].find(r => r.error);
         if (err) return err.error.message;
-        cuadrillas = c.data || []; operarios = o.data || []; planesBarrido = p.data || [];
+        cuadrillas = c.data || []; operarios = (o.data || []).filter(x => x.aprobacion === 'aprobado'); pendientes = (o.data || []).filter(x => x.aprobacion === 'pendiente'); planesBarrido = p.data || [];
         return null;
     }
 
-    async function pintarBarrido(tab) {
-        const c = el('rtBarrido'); if (!c) return;
+    // Textos según el área: barrido (cuadrillas de barrido) o recolección (tripulaciones del camión)
+    const TX = () => areaActual === 'recoleccion'
+        ? { tit: '🚛 Tripulaciones de camión', grupo: 'Tripulación', grupos: 'Tripulaciones', ej: 'Ej: Camión 12 · Macroruta F', ruta: 'Ruta de recolección asignada', persona: 'Trabajador', personas: 'Personal', archivo: 'recoleccion',
+            ayuda: 'Conductores y ayudantes del camión entran a <b>CicloGo</b> con su código (o se registran allí y tú los apruebas) y marcan <b>Iniciar jornada</b>, <b>Descanso</b> o <b>Terminar</b>. Mientras trabajan, el camión se ve aquí en vivo y se suman horas, kilómetros y barrios recorridos.' }
+        : { tit: '🧹 Barrido y limpieza', grupo: 'Cuadrilla', grupos: 'Cuadrillas', ej: 'Ej: Cuadrilla F-100', ruta: 'Ruta de barrido asignada', persona: 'Operario', personas: 'Operarios', archivo: 'barrido',
+            ayuda: 'Los operarios entran a <b>CicloGo</b> con su código (o se registran allí y tú los apruebas) y marcan <b>Iniciar jornada</b>, <b>Descanso</b> o <b>Terminar</b>. Mientras trabajan, su ubicación se ve aquí en vivo y se suman horas, kilómetros y barrios cubiertos.' };
+    const CARGOS = () => areaActual === 'recoleccion'
+        ? { conductor: 'Conductor', ayudante: 'Ayudante / operario de recolección', supervisor: 'Supervisor', otro: 'Otro' }
+        : { operario: 'Operario de barrido', supervisor: 'Supervisor', conductor: 'Conductor', otro: 'Otro' };
+    async function pintarBarrido(tab, area) {
+        if (area && area !== areaActual) { areaActual = area; tabBarrido = 'vivo'; }
+        const otro = el(areaActual === 'recoleccion' ? 'rtBarrido' : 'rtTripulacion'); if (otro) otro.innerHTML = '';
+        const c = el(areaActual === 'recoleccion' ? 'rtTripulacion' : 'rtBarrido'); if (!c) return;
         if (tab) tabBarrido = tab;
+        if (mapaVivo) { mapaVivo.remove(); mapaVivo = null; }
         await cargarEmpresas();
         const err = await cargarBarrido();
-        const tabs = { vivo: '📡 En vivo', operarios: '👷 Operarios', cuadrillas: '👥 Cuadrillas', horas: '⏱️ Horas', metas: '🎯 Metas y KPIs' };
+        const t = TX();
+        const tabs = { vivo: '📡 En vivo', operarios: '👷 ' + t.personas, aprobar: '✅ Por aprobar' + (pendientes.length ? ` (${pendientes.length})` : ''), cuadrillas: '👥 ' + t.grupos, horas: '⏱️ Horas', metas: '🎯 Metas y KPIs' };
         c.innerHTML = `<div class="card-admin-banner">
-            <h3>🧹 Barrido y limpieza</h3>
-            <p class="rt-ayuda">Los operarios entran a <b>CicloGo</b> con su código y marcan <b>Iniciar jornada</b>, <b>Descanso</b> o <b>Terminar</b>. Mientras trabajan, su ubicación se ve aquí en vivo y se suman horas, kilómetros y barrios cubiertos.</p>
+            <h3>${t.tit}</h3>
+            <p class="rt-ayuda">${t.ayuda}</p>
             <div class="re-tabs">${Object.entries(tabs).map(([k, t]) => `<button type="button" class="${k === tabBarrido ? 'activo' : ''}" onclick="reBarrido('${k}')">${t}</button>`).join('')}</div>
             ${err ? `<p style="color:#b91c1c;">${esc(err)}</p>` : '<div id="reBarridoCont"></div>'}</div>`;
         if (err) return;
         if (relojVivo) { clearInterval(relojVivo); relojVivo = null; }
-        ({ vivo: pintarVivo, operarios: pintarOperarios, cuadrillas: pintarCuadrillas, horas: pintarHoras, metas: pintarMetas })[tabBarrido]();
+        ({ vivo: pintarVivo, operarios: pintarOperarios, aprobar: pintarAprobar, cuadrillas: pintarCuadrillas, horas: pintarHoras, metas: pintarMetas })[tabBarrido]();
     }
     const nombreCuadrilla = id => (cuadrillas.find(c => c.id === id) || {}).nombre || 'Sin cuadrilla';
     const chipOp = e => { const x = ESTADOS_OP[e] || ESTADOS_OP.desconectado; return `<span class="re-chip" style="border-color:${x[2]};color:${x[2]}">${x[0]} ${x[1]}</span>`; };
@@ -290,28 +303,30 @@ export function crearRutasEmpresa(ctx) {
     function pintarCuadrillas() {
         const c = el('reBarridoCont');
         c.innerHTML = `<form class="form-banner-grid" onsubmit="event.preventDefault(); reCuadrillaGuardar()">
-              <div class="form-banner-group"><label>Nombre de la cuadrilla</label><input id="cuNombre" required maxlength="80" placeholder="Ej: Cuadrilla F-100"></div>
+              <div class="form-banner-group"><label>Nombre de la ${TX().grupo.toLowerCase()}</label><input id="cuNombre" required maxlength="80" placeholder="${TX().ej}"></div>
+              ${areaActual === 'recoleccion' ? '<div class="form-banner-group"><label>Placa del camión</label><input id="cuPlaca" maxlength="10" placeholder="Ej: XYZ123" style="text-transform:uppercase;"></div>' : ''}
               <div class="form-banner-group"><label>Empresa</label>${selectorEmpresa('cuEmpresa')}</div>
               <div class="form-banner-group"><label>Municipio</label><select id="cuMun">${MUNICIPIOS.map(m => `<option ${m === 'Floridablanca' ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
               <div class="form-banner-group"><label>Turno</label><select id="cuTurno"><option value="diurno">☀️ Diurno</option><option value="nocturno">🌙 Nocturno</option><option value="mixto">Mixto</option></select></div>
               <div class="form-banner-group"><label>Supervisor</label><input id="cuSupervisor" maxlength="120"></div>
-              <div class="form-banner-group"><label>Ruta de barrido asignada</label><select id="cuPlan"><option value="">— Sin ruta —</option>${planesBarrido.map(p => `<option value="${p.id}">${esc(p.nombre)} (${esc(p.municipio)})</option>`).join('')}</select></div>
-              <div class="form-banner-group" style="align-self:end;"><button class="btn-publicar-banner" type="submit">➕ Crear cuadrilla</button></div></form>
+              <div class="form-banner-group"><label>${TX().ruta}</label><select id="cuPlan"><option value="">— Sin ruta —</option>${planesBarrido.map(p => `<option value="${p.id}">${esc(p.nombre)} (${esc(p.municipio)})</option>`).join('')}</select></div>
+              <div class="form-banner-group" style="align-self:end;"><button class="btn-publicar-banner" type="submit">➕ Crear ${TX().grupo.toLowerCase()}</button></div></form>
             <p id="cuAviso" class="rt-info"></p>
-            ${planesBarrido.length ? '' : '<p class="rt-ayuda">💡 Aún no hay rutas de barrido: impórtalas desde <b>Importar rutas (PDF)</b> con el PDF de barrido de la empresa.</p>'}
-            <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Cuadrilla</th><th>Empresa</th><th>Ruta asignada</th><th>Operarios</th><th>Activa</th><th></th></tr></thead><tbody>
-            ${cuadrillas.map(q => `<tr><td><strong>${esc(q.nombre)}</strong><br><small>${esc(q.municipio)} · ${q.turno === 'nocturno' ? '🌙 Nocturno' : q.turno === 'mixto' ? 'Mixto' : '☀️ Diurno'}${q.supervisor ? ' · Sup.: ' + esc(q.supervisor) : ''}</small></td>
+            ${planesBarrido.length ? '' : `<p class="rt-ayuda">💡 Aún no hay rutas de ${areaActual === 'recoleccion' ? 'recolección' : 'barrido'}: créalas en <b>Rutas de recolección</b> o impórtalas desde <b>Importar rutas (PDF)</b>.</p>`}
+            <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>${TX().grupo}</th><th>Empresa</th><th>Ruta asignada</th><th>${TX().personas}</th><th>Activa</th><th></th></tr></thead><tbody>
+            ${cuadrillas.map(q => `<tr><td><strong>${esc(q.nombre)}</strong><br><small>${esc(q.municipio)} · ${q.turno === 'nocturno' ? '🌙 Nocturno' : q.turno === 'mixto' ? 'Mixto' : '☀️ Diurno'}${q.supervisor ? ' · Sup.: ' + esc(q.supervisor) : ''}${q.vehiculo_placa ? ' · 🚛 ' + esc(q.vehiculo_placa) : ''}</small></td>
               <td>${esc(nombreEmpresa(q.organizacion_id))}</td>
               <td><select onchange="reCuadrillaCampo(${q.id}, 'plan_id', this.value || null)"><option value="">— Sin ruta —</option>${planesBarrido.map(p => `<option value="${p.id}" ${p.id === q.plan_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></td>
               <td>${operarios.filter(o => o.cuadrilla_id === q.id).length}</td>
               <td><input type="checkbox" ${q.activo ? 'checked' : ''} onchange="reCuadrillaCampo(${q.id}, 'activo', this.checked)"></td>
-              <td><button type="button" class="rt-btn rt-mal" onclick="reCuadrillaBorrar(${q.id})">🗑️</button></td></tr>`).join('') || '<tr><td colspan="6" class="rt-vacio">Crea la primera cuadrilla.</td></tr>'}</tbody></table></div>`;
+              <td><button type="button" class="rt-btn rt-mal" onclick="reCuadrillaBorrar(${q.id})">🗑️</button></td></tr>`).join('') || `<tr><td colspan="6" class="rt-vacio">Crea la primera ${TX().grupo.toLowerCase()}.</td></tr>`}</tbody></table></div>`;
     }
     async function guardarCuadrilla() {
         const org = el('cuEmpresa').value || null;
         if (!org) { aviso('cuAviso', 'Elige la empresa.'); return; }
         const { error } = await db.from('barrido_cuadrillas').insert([{ nombre: el('cuNombre').value.trim(), organizacion_id: org, municipio: el('cuMun').value, turno: el('cuTurno').value,
-            supervisor: el('cuSupervisor').value.trim() || null, plan_id: el('cuPlan').value ? Number(el('cuPlan').value) : null }]);
+            supervisor: el('cuSupervisor').value.trim() || null, plan_id: el('cuPlan').value ? Number(el('cuPlan').value) : null,
+            area: areaActual, vehiculo_placa: el('cuPlaca') ? (el('cuPlaca').value.trim().toUpperCase() || null) : null }]);
         if (error) { aviso('cuAviso', error.message); return; }
         pintarBarrido('cuadrillas');
     }
@@ -333,9 +348,9 @@ export function crearRutasEmpresa(ctx) {
               <div class="form-banner-group"><label>Nombre completo</label><input id="opNombre" required maxlength="120"></div>
               <div class="form-banner-group"><label>Documento</label><input id="opDoc" maxlength="20" inputmode="numeric"></div>
               <div class="form-banner-group"><label>Celular</label><input id="opTel" maxlength="20" inputmode="tel"></div>
-              <div class="form-banner-group"><label>Cargo</label><select id="opCargo"><option value="operario">Operario de barrido</option><option value="supervisor">Supervisor</option><option value="conductor">Conductor</option><option value="otro">Otro</option></select></div>
-              <div class="form-banner-group"><label>Cuadrilla</label><select id="opCuadrilla"><option value="">— Sin cuadrilla —</option>${cuadrillas.filter(q => q.activo).map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select></div>
-              <div class="form-banner-group" style="align-self:end;"><button class="btn-publicar-banner" type="submit">➕ Agregar operario</button></div></form>
+              <div class="form-banner-group"><label>Cargo</label><select id="opCargo">${Object.entries(CARGOS()).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+              <div class="form-banner-group"><label>${TX().grupo}</label><select id="opCuadrilla"><option value="">— Sin asignar —</option>${cuadrillas.filter(q => q.activo).map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select></div>
+              <div class="form-banner-group" style="align-self:end;"><button class="btn-publicar-banner" type="submit">➕ Agregar ${TX().persona.toLowerCase()}</button></div></form>
             <p id="opAviso" class="rt-info"></p>
             <div class="rt-botones"><input type="search" id="opBuscar" placeholder="🔎 Buscar por nombre o documento" oninput="reOperariosFiltrar()" style="flex:1; padding:8px;">
               <button type="button" class="btn-chat-admin" onclick="reOperariosCSV()">⬇️ Exportar CSV</button></div>
@@ -345,22 +360,22 @@ export function crearRutasEmpresa(ctx) {
     function filtrarOperarios() {
         const q = String((el('opBuscar') || {}).value || '').toLowerCase();
         const lista = operarios.filter(o => !q || o.nombre.toLowerCase().includes(q) || String(o.documento || '').includes(q));
-        el('opTabla').innerHTML = `<div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Operario</th><th>Cuadrilla</th><th>Código CicloGo</th><th>Estado</th><th>Activo</th><th></th></tr></thead><tbody>
-          ${lista.map(o => `<tr><td><strong>${esc(o.nombre)}</strong><br><small>${esc(o.cargo)}${o.documento ? ' · CC ' + esc(o.documento) : ''}${o.telefono ? ' · ' + esc(o.telefono) : ''}</small></td>
+        el('opTabla').innerHTML = `<div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>${TX().persona}</th><th>${TX().grupo}</th><th>Código CicloGo</th><th>Estado</th><th>Activo</th><th></th></tr></thead><tbody>
+          ${lista.map(o => `<tr><td><strong>${esc(o.nombre)}</strong><br><small>${esc(CARGOS()[o.cargo] || o.cargo)}${o.origen === 'ciclogo' ? ' · 📱 registrado en CicloGo' : ''}${o.documento ? ' · CC ' + esc(o.documento) : ''}${o.telefono ? ' · ' + esc(o.telefono) : ''}</small></td>
             <td><select onchange="reOperarioCampo(${o.id}, 'cuadrilla_id', this.value ? Number(this.value) : null)"><option value="">— Sin cuadrilla —</option>${cuadrillas.map(q => `<option value="${q.id}" ${q.id === o.cuadrilla_id ? 'selected' : ''}>${esc(q.nombre)}</option>`).join('')}</select></td>
             <td><code class="re-codigo">${esc(o.codigo_acceso || '—')}</code> <button type="button" class="rt-btn" title="Copiar" onclick="navigator.clipboard.writeText('${esc(o.codigo_acceso || '')}')">📋</button><button type="button" class="rt-btn" title="Generar otro código (el anterior deja de servir)" onclick="reOperarioCodigo(${o.id})">🔄</button></td>
             <td>${chipOp(o.estado)}<br><small>${haceMin(o.ultima_senal)}</small></td>
             <td><input type="checkbox" ${o.activo ? 'checked' : ''} onchange="reOperarioCampo(${o.id}, 'activo', this.checked)"></td>
-            <td><button type="button" class="rt-btn rt-mal" onclick="reOperarioBorrar(${o.id})">🗑️</button></td></tr>`).join('') || '<tr><td colspan="6" class="rt-vacio">Agrega los operarios que tienes en campo.</td></tr>'}</tbody></table></div>
-          <p class="rt-ayuda">Entrégale a cada operario su <b>código</b>: en CicloGo elige <b>Soy operario de barrido</b> y lo escribe. Si lo pierde o se retira, usa 🔄 o desactívalo.</p>`;
+            <td><button type="button" class="rt-btn rt-mal" onclick="reOperarioBorrar(${o.id})">🗑️</button></td></tr>`).join('') || '<tr><td colspan="6" class="rt-vacio">Agrega el personal que tienes en campo, o aprueba a quienes se registren en CicloGo.</td></tr>'}</tbody></table></div>
+          <p class="rt-ayuda">Entrégale a cada persona su <b>código</b>: en CicloGo entra al <b>modo operario</b> y lo escribe. Si lo pierde o se retira, usa 🔄 o desactívalo.</p>`;
     }
     async function guardarOperario() {
         const cu = el('opCuadrilla').value ? Number(el('opCuadrilla').value) : null;
         const cuad = cuadrillas.find(q => q.id === cu);
         const org = cuad ? cuad.organizacion_id : (miEmpresa() || {}).id || null;
-        if (!org) { aviso('opAviso', 'Elige la cuadrilla (así queda asociado a su empresa).'); return; }
+        if (!org) { aviso('opAviso', `Elige la ${TX().grupo.toLowerCase()} (así queda asociado a su empresa).`); return; }
         const { error } = await db.from('barrido_operarios').insert([{ nombre: el('opNombre').value.trim(), documento: el('opDoc').value.trim() || null, telefono: el('opTel').value.trim() || null,
-            cargo: el('opCargo').value, cuadrilla_id: cu, organizacion_id: org, codigo_acceso: nuevoCodigo() }]);
+            cargo: el('opCargo').value, cuadrilla_id: cu, organizacion_id: org, codigo_acceso: nuevoCodigo(), area: areaActual }]);
         if (error) { aviso('opAviso', error.message); return; }
         pintarBarrido('operarios');
     }
@@ -377,11 +392,36 @@ export function crearRutasEmpresa(ctx) {
         const { error } = await db.from('barrido_operarios').delete().eq('id', id);
         if (error) alert(error.message); else pintarBarrido('operarios');
     }
+    // ---- Por aprobar: personas que se registraron solas en CicloGo
+    function pintarAprobar() {
+        const c = el('reBarridoCont');
+        const opciones = `<option value="">— Sin asignar —</option>${cuadrillas.filter(q => q.activo).map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}`;
+        c.innerHTML = `<p class="rt-ayuda">Aquí llegan las personas que se registraron en <b>CicloGo</b> eligiendo tu empresa. Revisa que sean de tu personal, asígnales ${TX().grupo === 'Tripulación' ? 'una tripulación' : 'una cuadrilla'} y apruébalas: desde ese momento entran con el código que CicloGo les mostró y aparecen en el mapa en vivo.</p>
+          <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Persona</th><th>Cargo</th><th>Solicitó</th><th>${TX().grupo}</th><th></th></tr></thead><tbody>
+          ${pendientes.map(o => `<tr><td><strong>${esc(o.nombre)}</strong><br><small>${o.documento ? 'CC ' + esc(o.documento) : ''}${o.telefono ? ' · 📞 ' + esc(o.telefono) : ''}</small><br><small>${esc(nombreEmpresa(o.organizacion_id))}</small></td>
+            <td>${esc(CARGOS()[o.cargo] || o.cargo)}</td><td><small>${new Date(o.created_at).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}</small></td>
+            <td><select id="apCu-${o.id}">${opciones}</select></td>
+            <td style="white-space:nowrap;"><button type="button" class="btn-publicar-banner" onclick="reAprobar(${o.id})">✅ Aprobar</button> <button type="button" class="rt-btn rt-mal" onclick="reRechazar(${o.id})">✖ Rechazar</button></td></tr>`).join('')
+            || '<tr><td colspan="5" class="rt-vacio">No hay solicitudes pendientes.</td></tr>'}</tbody></table></div>`;
+    }
+    async function aprobar(id) {
+        const cu = el('apCu-' + id) && el('apCu-' + id).value ? Number(el('apCu-' + id).value) : null;
+        const { error } = await db.from('barrido_operarios').update({ aprobacion: 'aprobado', cuadrilla_id: cu, motivo_rechazo: null }).eq('id', id);
+        if (error) { alert(error.message); return; }
+        pintarBarrido('aprobar');
+    }
+    async function rechazar(id) {
+        const m = prompt('Motivo del rechazo (opcional):', 'No pertenece a nuestro personal');
+        if (m === null) return;
+        const { error } = await db.from('barrido_operarios').update({ aprobacion: 'rechazado', activo: false, motivo_rechazo: m.trim().slice(0, 200) || null }).eq('id', id);
+        if (error) { alert(error.message); return; }
+        pintarBarrido('aprobar');
+    }
     function csv(nombre, filas) {
         const t = filas.map(f => f.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' })); a.download = nombre; a.click();
     }
-    const csvOperarios = () => csv('operarios_barrido.csv', [['Nombre', 'Documento', 'Celular', 'Cargo', 'Cuadrilla', 'Código', 'Activo'],
+    const csvOperarios = () => csv(`personal_${TX().archivo}.csv`, [['Nombre', 'Documento', 'Celular', 'Cargo', TX().grupo, 'Código', 'Activo'],
         ...operarios.map(o => [o.nombre, o.documento, o.telefono, o.cargo, nombreCuadrilla(o.cuadrilla_id), o.codigo_acceso, o.activo ? 'Sí' : 'No'])]);
 
     // ---- En vivo
@@ -389,7 +429,7 @@ export function crearRutasEmpresa(ctx) {
         const c = el('reBarridoCont');
         c.innerHTML = `<div class="re-kpis" id="vivoKpis"></div>
             <div class="re-layout"><div><div id="vivoMapa" class="re-mapa"></div><p class="rt-leyenda">🟢 en línea · 🟡 descanso · ⚪ desconectado (sin señal por más de 10 min). Toca un operario para ver su recorrido de hoy.</p></div>
-            <div><select id="vivoCuadrilla" onchange="reVivoPintar()" style="width:100%; padding:8px; margin-bottom:8px;"><option value="">Todas las cuadrillas</option>${cuadrillas.map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select><div id="vivoLista" class="re-lista"></div></div></div>`;
+            <div><select id="vivoCuadrilla" onchange="reVivoPintar()" style="width:100%; padding:8px; margin-bottom:8px;"><option value="">Todas: ${TX().grupos.toLowerCase()}</option>${cuadrillas.map(q => `<option value="${q.id}">${esc(q.nombre)}${q.vehiculo_placa ? ' · ' + esc(q.vehiculo_placa) : ''}</option>`).join('')}</select><div id="vivoLista" class="re-lista"></div></div></div>`;
         if (mapaVivo) { mapaVivo.remove(); mapaVivo = null; }
         mapaVivo = mapaNuevo('vivoMapa');
         dibujarComunas(mapaVivo, 'Floridablanca');
@@ -399,12 +439,12 @@ export function crearRutasEmpresa(ctx) {
         await refrescarVivo(true);
         relojVivo = setInterval(() => { if (!document.hidden && el('vivoMapa')) refrescarVivo(false); else if (!el('vivoMapa')) clearInterval(relojVivo); }, 30000);
         if (!canal) canal = db.channel('barrido-vivo').on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'barrido_operarios' }, pl => {
-            const i = operarios.findIndex(o => o.id === pl.new.id); if (i >= 0) { operarios[i] = { ...operarios[i], ...pl.new }; if (el('vivoMapa')) pintarVivoDatos(false); }
+            const i = operarios.findIndex(o => o.id === pl.new.id); if (i >= 0 && pl.new.aprobacion === 'aprobado') { operarios[i] = { ...operarios[i], ...pl.new }; if (el('vivoMapa')) pintarVivoDatos(false); }
         }).subscribe();
     }
     async function refrescarVivo(ajustar) {
         await db.rpc('barrido_marcar_desconectados');
-        const { data } = await db.from('barrido_operarios').select('*').eq('activo', true);
+        const { data } = await db.from('barrido_operarios').select('*').eq('activo', true).eq('area', areaActual).eq('aprobacion', 'aprobado');
         operarios = data || operarios;
         pintarVivoDatos(ajustar);
     }
@@ -412,7 +452,7 @@ export function crearRutasEmpresa(ctx) {
         const cu = (el('vivoCuadrilla') || {}).value;
         const lista = operarios.filter(o => o.activo && (!cu || String(o.cuadrilla_id) === cu));
         const n = e => lista.filter(o => o.estado === e).length;
-        el('vivoKpis').innerHTML = `<div class="ok"><b>${n('en_linea')}</b><span>🟢 en línea</span></div><div class="med"><b>${n('descanso')}</b><span>🟡 en descanso</span></div><div><b>${n('desconectado')}</b><span>⚪ desconectados</span></div><div><b>${lista.length}</b><span>operarios activos</span></div>`;
+        el('vivoKpis').innerHTML = `<div class="ok"><b>${n('en_linea')}</b><span>🟢 en línea</span></div><div class="med"><b>${n('descanso')}</b><span>🟡 en descanso</span></div><div><b>${n('desconectado')}</b><span>⚪ desconectados</span></div><div><b>${lista.length}</b><span>${TX().personas.toLowerCase()} activos</span></div>`;
         capaVivo.clearLayers();
         lista.filter(o => o.ultima_lat != null).forEach(o => {
             const x = ESTADOS_OP[o.estado] || ESTADOS_OP.desconectado;
@@ -443,13 +483,14 @@ export function crearRutasEmpresa(ctx) {
     async function jornadasEntre(d1, d2) {
         const { data, error } = await db.from('barrido_jornadas').select('*').gte('fecha', d1).lte('fecha', d2).order('inicio').limit(5000);
         if (error) throw error;
-        return data || [];
+        const ids = new Set(operarios.map(o => o.id));
+        return (data || []).filter(j => ids.has(j.operario_id));
     }
     function pintarHoras() {
         const c = el('reBarridoCont');
         const d = new Date(); const lunes = new Date(d); lunes.setDate(d.getDate() - ((d.getDay() + 6) % 7));
         c.innerHTML = `<div class="rt-botones"><label>Desde <input type="date" id="hrDesde" value="${lunes.toISOString().slice(0, 10)}"></label><label>Hasta <input type="date" id="hrHasta" value="${hoy()}"></label>
-            <select id="hrCuadrilla"><option value="">Todas las cuadrillas</option>${cuadrillas.map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select>
+            <select id="hrCuadrilla"><option value="">Todas: ${TX().grupos.toLowerCase()}</option>${cuadrillas.map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select>
             <button type="button" class="btn-chat-admin" onclick="reHorasPintar()">Ver</button><button type="button" class="btn-chat-admin" onclick="reHorasCSV()">⬇️ CSV</button></div><div id="hrTabla">Cargando...</div>`;
         pintarHorasTabla();
     }
@@ -462,12 +503,12 @@ export function crearRutasEmpresa(ctx) {
             js.forEach(j => { const r = por.get(j.operario_id) || { dias: new Set(), horas: 0, desc: 0, km: 0, barrios: new Set(), jornadas: 0, primera: null }; r.dias.add(j.fecha); r.horas += horasDe(j); r.desc += j.minutos_descanso; r.km += Number(j.metros_recorridos || 0) / 1000; (j.barrios_cubiertos || []).forEach(b => r.barrios.add(b)); r.jornadas++; por.set(j.operario_id, r); });
             ultimasHoras = [...por.entries()].map(([id, r]) => ({ op: operarios.find(o => o.id === id) || { nombre: 'Operario ' + id }, ...r }));
             const tot = ultimasHoras.reduce((a, r) => ({ h: a.h + r.horas, km: a.km + r.km }), { h: 0, km: 0 });
-            el('hrTabla').innerHTML = `<div class="re-kpis"><div><b>${ultimasHoras.length}</b><span>operarios con jornada</span></div><div><b>${tot.h.toFixed(1)}</b><span>horas efectivas</span></div><div><b>${tot.km.toFixed(1)}</b><span>km recorridos</span></div><div><b>${js.filter(j => !j.fin).length}</b><span>jornadas abiertas</span></div></div>
-              <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Operario</th><th>Cuadrilla</th><th>Días</th><th>Horas efectivas</th><th>Descanso</th><th>Km</th><th>Barrios</th></tr></thead><tbody>
+            el('hrTabla').innerHTML = `<div class="re-kpis"><div><b>${ultimasHoras.length}</b><span>${TX().personas.toLowerCase()} con jornada</span></div><div><b>${tot.h.toFixed(1)}</b><span>horas efectivas</span></div><div><b>${tot.km.toFixed(1)}</b><span>km recorridos</span></div><div><b>${js.filter(j => !j.fin).length}</b><span>jornadas abiertas</span></div></div>
+              <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>${TX().persona}</th><th>${TX().grupo}</th><th>Días</th><th>Horas efectivas</th><th>Descanso</th><th>Km</th><th>Barrios</th></tr></thead><tbody>
               ${ultimasHoras.sort((a, b) => b.horas - a.horas).map(r => `<tr><td><b>${esc(r.op.nombre)}</b></td><td>${esc(nombreCuadrilla(r.op.cuadrilla_id))}</td><td>${r.dias.size}</td><td>${r.horas.toFixed(1)} h</td><td>${Math.round(r.desc)} min</td><td>${r.km.toFixed(1)}</td><td title="${esc([...r.barrios].join(', '))}">${r.barrios.size}</td></tr>`).join('') || '<tr><td colspan="7" class="rt-vacio">Sin jornadas en estas fechas.</td></tr>'}</tbody></table></div>`;
         } catch (e) { el('hrTabla').textContent = 'Error: ' + e.message; }
     }
-    const csvHoras = () => csv('horas_barrido.csv', [['Operario', 'Documento', 'Cuadrilla', 'Días', 'Horas efectivas', 'Descanso (min)', 'Km', 'Barrios'],
+    const csvHoras = () => csv(`horas_${TX().archivo}.csv`, [[TX().persona, 'Documento', TX().grupo, 'Días', 'Horas efectivas', 'Descanso (min)', 'Km', 'Barrios'],
         ...ultimasHoras.map(r => [r.op.nombre, r.op.documento, nombreCuadrilla(r.op.cuadrilla_id), r.dias.size, r.horas.toFixed(2), Math.round(r.desc), r.km.toFixed(2), [...r.barrios].join(', ')])]);
 
     // ---- Metas y KPIs
@@ -510,7 +551,7 @@ export function crearRutasEmpresa(ctx) {
         c.innerHTML = `<form class="form-banner-grid" onsubmit="event.preventDefault(); reMetaGuardar()">
               <div class="form-banner-group"><label>Nombre de la meta</label><input id="mtNombre" required maxlength="80" placeholder="Ej: 7 horas efectivas por operario"></div>
               <div class="form-banner-group"><label>Indicador</label><select id="mtInd">${Object.entries(INDICADORES).map(([k, v]) => `<option value="${k}">${v[0]} (${v[1]})</option>`).join('')}</select></div>
-              <div class="form-banner-group"><label>Aplica a</label><select id="mtAlcance" onchange="reMetaAlcance()"><option value="cuadrilla">Una cuadrilla</option><option value="operario">Un operario</option><option value="empresa">Toda la empresa</option></select></div>
+              <div class="form-banner-group"><label>Aplica a</label><select id="mtAlcance" onchange="reMetaAlcance()"><option value="cuadrilla">${TX().grupo === 'Tripulación' ? 'Una tripulación' : 'Una cuadrilla'}</option><option value="operario">Una persona</option><option value="empresa">Toda la empresa</option></select></div>
               <div class="form-banner-group" id="mtObjetivoG"><label>¿Cuál?</label><select id="mtObjetivo"></select></div>
               <div class="form-banner-group" id="mtEmpresaG" style="display:none;"><label>Empresa</label>${selectorEmpresa('mtEmpresa')}</div>
               <div class="form-banner-group"><label>Valor meta</label><input id="mtValor" type="number" min="0.1" step="0.1" required></div>
@@ -520,7 +561,7 @@ export function crearRutasEmpresa(ctx) {
             <p class="rt-ayuda">Las metas se miden solas con lo que reporta CicloGo. Horas y km: promedio por operario (o total del operario). Asistencia: días con jornada ÷ días hábiles. Puntualidad: jornadas iniciadas hasta 10 min después de la hora de la ruta. Cumplimiento de ruta: % de barrios de la ruta asignada que la cuadrilla cubrió cada día.</p>
             <div id="mtTablero">Calculando...</div>`;
         alcanceMeta();
-        const { data: metas } = await db.from('barrido_metas').select('*').eq('activo', true).order('created_at');
+        const { data: metas } = await db.from('barrido_metas').select('*').eq('activo', true).eq('area', areaActual).order('created_at');
         const cache = {};
         const tarjetas = [];
         for (const m of metas || []) {
@@ -538,7 +579,7 @@ export function crearRutasEmpresa(ctx) {
         }
         const prom = tarjetas.filter(t => t.pct != null);
         el('mtTablero').innerHTML = tarjetas.length ? `<div class="re-kpis"><div><b>${tarjetas.length}</b><span>metas activas</span></div><div class="ok"><b>${prom.filter(t => t.pct >= 90).length}</b><span>cumplidas (≥90%)</span></div><div class="med"><b>${prom.filter(t => t.pct >= 70 && t.pct < 90).length}</b><span>en riesgo</span></div><div class="mal"><b>${prom.filter(t => t.pct < 70).length}</b><span>bajo la meta</span></div><div><b>${prom.length ? Math.round(prom.reduce((a, t) => a + t.pct, 0) / prom.length) + '%' : '—'}</b><span>cumplimiento general</span></div></div>
-            <div class="re-metas">${tarjetas.map(t => t.html).join('')}</div>` : '<div class="rt-vacio">Crea la primera meta para medir el cumplimiento de tus cuadrillas.</div>';
+            <div class="re-metas">${tarjetas.map(t => t.html).join('')}</div>` : `<div class="rt-vacio">Crea la primera meta para medir el cumplimiento de tus ${TX().grupos.toLowerCase()}.</div>`;
     }
     function alcanceMeta() {
         const a = el('mtAlcance').value;
@@ -555,7 +596,7 @@ export function crearRutasEmpresa(ctx) {
         if (a !== 'empresa' && !obj) { aviso('mtAviso', 'Primero crea la cuadrilla u operario.'); return; }
         if (!org) { aviso('mtAviso', 'Elige la empresa.'); return; }
         const { error } = await db.from('barrido_metas').insert([{ nombre: el('mtNombre').value.trim(), indicador: el('mtInd').value, alcance: a, organizacion_id: org,
-            cuadrilla_id: a === 'cuadrilla' ? obj : null, operario_id: a === 'operario' ? obj : null, valor_meta: Number(el('mtValor').value), periodo: el('mtPeriodo').value }]);
+            cuadrilla_id: a === 'cuadrilla' ? obj : null, operario_id: a === 'operario' ? obj : null, valor_meta: Number(el('mtValor').value), periodo: el('mtPeriodo').value, area: areaActual }]);
         if (error) { aviso('mtAviso', error.message); return; }
         pintarBarrido('metas');
     }
@@ -571,7 +612,7 @@ export function crearRutasEmpresa(ctx) {
         reBarrido: pintarBarrido, reCuadrillaGuardar: guardarCuadrilla, reCuadrillaCampo: campoCuadrilla, reCuadrillaBorrar: borrarCuadrilla,
         reOperarioGuardar: guardarOperario, reOperarioCampo: campoOperario, reOperarioCodigo: codigoOperario, reOperarioBorrar: borrarOperario,
         reOperariosFiltrar: filtrarOperarios, reOperariosCSV: csvOperarios, reVivoPintar: () => pintarVivoDatos(false), reVivoRastro: rastro,
-        reHorasPintar: pintarHorasTabla, reHorasCSV: csvHoras, reMetaGuardar: guardarMeta, reMetaBorrar: borrarMeta, reMetaAlcance: alcanceMeta
+        reHorasPintar: pintarHorasTabla, reHorasCSV: csvHoras, reMetaGuardar: guardarMeta, reMetaBorrar: borrarMeta, reMetaAlcance: alcanceMeta, reAprobar: aprobar, reRechazar: rechazar
     });
 
     return { pintarImportar, pintarBarrido, cargarEmpresas, selectorEmpresa, nombreEmpresa, empresas: () => empresas, miEmpresa };

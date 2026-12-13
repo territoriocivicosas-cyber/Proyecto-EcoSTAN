@@ -56,6 +56,7 @@
                     <option value="usuarios_bloqueados" id="optBloqueados">🚫 Usuarios Bloqueados</option>
                     <option value="gestion_banners" id="optBanners">📢 Gestión de Banners y Publicidad</option>
                     <option value="gestion_rutas" id="optRutas">🚛 Rutas y Logística de Recolección</option>
+                    <option value="equipo_org" id="optEquipo">🏢 Empresas y equipos</option>
                     <option value="operacion_recicladores">🚚 Recicladores (CicloGo)</option>
                     <option value="operacion_pesajes">⚖️ Báscula y pesajes (CicloGo)</option>
                     <option value="operacion_ecas">🏢 Empresas ECA (CicloGo)</option>
@@ -281,12 +282,14 @@
 
         <!-- CIUDADANÍA ACTIVA: PROPUESTAS, RADICADOS, RESPUESTAS Y DOCUMENTOS (ciudadania-admin.js) -->
         <div id="panelPropuestasCA" style="display: none;"></div>
+        <div id="panelEquipo" style="display: none;"></div>
 
         <!-- MÓDULO DE RUTAS Y LOGÍSTICA -->
         <div id="panelRutas" style="display: none;">
             <!-- Importar PDF y Barrido (rutas-empresa.js) -->
             <div data-rsec="importar" id="rtImportar"></div>
             <div data-rsec="barrido" id="rtBarrido"></div>
+            <div data-rsec="tripulaciones" id="rtTripulacion"></div>
             <!-- HOY -->
             <div class="card-admin-banner" data-rsec="mapa">
                 <h3>🚛 Rutas de hoy <small id="rutasHoyFecha" style="font-weight:400; color:#666; font-size:13px;"></small></h3>
@@ -331,6 +334,10 @@
                         </div>
                         <label>Descripción del servicio</label>
                         <input type="text" id="planServicio" value="Recolección de residuos ordinarios">
+                        <div class="rt-fila">
+                            <div><label>Disposición final</label><input type="text" id="planDisposicion" maxlength="120" placeholder="Ej: Relleno sanitario El Carrasco"></div>
+                            <div><label>Placa del camión</label><input type="text" id="planPlaca" maxlength="10" placeholder="Ej: XYZ123" style="text-transform:uppercase;"></div>
+                        </div>
                         <label>Barrios de la ruta (ordénalos con ↑ ↓)</label>
                         <input type="search" id="planBuscar" placeholder="🔎 Buscar barrio para agregar" oninput="filtrarBuscadorBarrios()">
                         <div id="planSugerencias" class="rt-sug"></div>
