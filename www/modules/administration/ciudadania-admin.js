@@ -165,7 +165,7 @@ async function cargarCatalogos() {
 async function cargarTodo() {
     const [p, r, rr, f] = await Promise.all([
         supabaseClient.from('propuestas')
-            .select('id, created_at, estado, categoria_ciudadano, categoria_ia, subtema, texto_ciudadano, respuestas, resumen_ia, es_su_barrio, rango_edad, nombre_contacto, contacto, municipio_id, barrio_id, municipio:territorios_municipios!propuestas_municipio_fk(nombre), barrio:barrios_geo!propuestas_barrio_fk(barrio)')
+            .select('id, created_at, estado, categoria_ciudadano, categoria_ia, subtema, texto_ciudadano, respuestas, resumen_ia, es_su_barrio, rango_edad, nombre_contacto, contacto, municipio_id, barrio_id, barrio_texto, latitud, longitud, municipio:territorios_municipios!propuestas_municipio_fk(nombre), barrio:barrios_geo!propuestas_barrio_fk(barrio)')
             .order('created_at', { ascending: false }).limit(500),
         supabaseClient.from('radicados_panel').select('*').order('fecha_vencimiento', { ascending: true }).limit(300),
         supabaseClient.from('respuestas_panel').select('*').order('created_at', { ascending: false }).limit(300),
@@ -221,7 +221,7 @@ function botonAlerta(a) {
 /* ==========================================
    PROPUESTAS
 ========================================== */
-const claveSimilar = p => [p.municipio_id, p.barrio_id, (p.categoria_ia || p.categoria_ciudadano), (p.subtema || '').toLowerCase().trim()].join('|');
+const claveSimilar = p => [p.municipio_id, p.barrio_id || String(p.barrio_texto || '').toLowerCase().trim(), (p.categoria_ia || p.categoria_ciudadano), (p.subtema || '').toLowerCase().trim()].join('|');
 
 function propuestasFiltradas() {
     const f = st.filtros;
@@ -232,7 +232,7 @@ function propuestasFiltradas() {
         if (f.estado && f.estado !== 'activas' && p.estado !== f.estado) return false;
         if (f.categoria && (p.categoria_ia || p.categoria_ciudadano) !== f.categoria) return false;
         if (txt) {
-            const hay = [p.barrio?.barrio, p.subtema, p.texto_ciudadano, p.resumen_ia?.resumen_objetivo].join(' ').toLowerCase();
+            const hay = [p.barrio?.barrio, p.barrio_texto, p.subtema, p.texto_ciudadano, p.resumen_ia?.resumen_objetivo].join(' ').toLowerCase();
             if (!hay.includes(txt)) return false;
         }
         return true;
@@ -253,7 +253,7 @@ function pintarPropuestas() {
         return `<tr>
             <td>${seleccionable ? `<input type="checkbox" ${st.seleccion.has(p.id) ? 'checked' : ''} onchange="caAdmSeleccionar('${p.id}', this.checked)" aria-label="Seleccionar">` : ''}</td>
             <td>${fecha(p.created_at)}</td>
-            <td><strong>${esc(p.barrio?.barrio || 'Sin barrio')}</strong><br><small>${esc(p.municipio?.nombre || '')}${p.es_su_barrio ? ' · vecino' : ' · no reside'}</small></td>
+            <td><strong>${esc(p.barrio?.barrio || p.barrio_texto || 'Sin barrio')}</strong><br><small>${esc(p.municipio?.nombre || '')}${p.es_su_barrio ? ' · vecino' : ' · no reside'}</small></td>
             <td>${iconoCat(cat)} ${esc(nombreCat(cat))}${reclas ? ' <small title="Reclasificada por IA">(IA)</small>' : ''}${p.subtema ? `<br><small>${esc(p.subtema)}</small>` : ''}
                 ${nSim > 1 && seleccionable ? `<br><button type="button" class="cadm-link" onclick="caAdmSeleccionarSimilares('${p.id}')">👥 ${nSim} similares</button>` : ''}</td>
             <td class="cadm-resumen">${esc(resumen.length > 160 ? resumen.slice(0, 160) + '…' : resumen)}</td>
@@ -291,7 +291,7 @@ async function verPropuesta(id) {
     const editable = ['recibida', 'en_revision'].includes(p.estado);
     abrirModal(`
         <h3>${iconoCat(p.categoria_ciudadano)} ${esc(nombreCat(p.categoria_ciudadano))} ${badgeEstado(p.estado)}</h3>
-        <p class="cadm-ayuda">${esc(p.barrio?.barrio || 'Sin barrio')}, ${esc(p.municipio?.nombre || '')} · recibida el ${fecha(p.created_at)} · ${p.es_su_barrio ? 'el ciudadano vive en el barrio' : 'el ciudadano no vive en el barrio'}</p>
+        <p class="cadm-ayuda">${esc(p.barrio?.barrio || p.barrio_texto || 'Sin barrio')}, ${esc(p.municipio?.nombre || '')} · recibida el ${fecha(p.created_at)} · ${p.es_su_barrio ? 'el ciudadano vive en el barrio' : 'el ciudadano no vive en el barrio'}</p>
         ${ia ? `<div class="cadm-ia"><strong>🤖 Resumen IA:</strong> ${esc(ia.resumen_objetivo)}<br>
             <small>Tema: ${esc(ia.subtema)} · Categoría IA: ${esc(nombreCat(ia.categoria_ia))} · Dependencia sugerida: ${esc(ia.dependencia_sugerida)}
             ${ia.es_peticion_formal ? ' · ⚠️ parece petición formal' : ''}${ia.es_emergencia ? ' · 🚨 posible emergencia' : ''}</small></div>` : '<p class="cadm-ayuda">Sin resumen de IA.</p>'}
@@ -332,7 +332,7 @@ function abrirRadicar(ids) {
     const dep = props.find(p => p.resumen_ia?.dependencia_sugerida)?.resumen_ia?.dependencia_sugerida || '';
     abrirModal(`
         <h3>📨 Radicar ${props.length} propuesta(s)</h3>
-        <p class="cadm-ayuda">${props.map(p => `${esc(p.barrio?.barrio || '')} · ${esc(p.subtema || nombreCat(p.categoria_ciudadano))}`).join('<br>')}</p>
+        <p class="cadm-ayuda">${props.map(p => `${esc(p.barrio?.barrio || p.barrio_texto || '')} · ${esc(p.subtema || nombreCat(p.categoria_ciudadano))}`).join('<br>')}</p>
         <form class="cadm-form" onsubmit="caAdmRadicar(event)">
             <input type="hidden" id="cadmRadIds" value="${esc(JSON.stringify(props.map(p => p.id)))}">
             <label>Número de radicado *<input id="cadmRadNumero" required placeholder="Ej: 2026-ER-012345"></label>

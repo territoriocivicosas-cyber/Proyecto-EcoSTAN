@@ -96,3 +96,10 @@
 .ca-pasos li strong { color: var(--primario); }
 .ca-respuesta { background: var(--fondo-app); border-radius: 8px; padding: 10px 12px; margin-top: 6px; color: var(--texto-principal); line-height: 1.4; }
 .ca-respuesta a { color: var(--primario); font-weight: bold; }
+
+/* Paso 2: barrio escrito + mapa / GPS (sin lista) */
+.ca-buscar { display: flex; gap: 8px; }
+.ca-buscar .secondary-btn { flex: 0 0 auto; padding: 0 14px; }
+.ca-gps { width: 100%; margin-top: 8px; }
+.ca-mapa { height: 230px; border-radius: 10px; border: 1px solid var(--borde); margin-top: 10px; }
+.ca-ayuda { font-size: 0.85rem; color: var(--texto-secundario, #666); margin: 6px 0 0; }

@@ -25,7 +25,7 @@ const estadoCA = {
     categoria: null,        // { id, nombre, icono }
     lugarModo: 'mio',       // 'mio' | 'otro'
     residencia: { municipioId: null, municipioNombre: '', barrioId: null, barrioNombre: '' },
-    lugar: { municipioId: null, municipioNombre: '', barrioId: null, barrioNombre: '' },
+    lugar: { municipioId: null, municipioNombre: '', barrioId: null, barrioNombre: '', lat: null, lng: null },
     respuestas: {},
     texto: '',
     enviando: false,
@@ -72,7 +72,7 @@ async function cargarBarrios(municipioNombre) {
     const filtro = `municipio.ilike.${municipioNombre},municipio.ilike.${sinTilde}`;
 
     const [oficiales, alias] = await Promise.all([
-        supabaseClient.from('barrios_geo').select('id, barrio, tipo, comuna_nombre').or(filtro).not('oculto', 'is', true).order('barrio'),
+        supabaseClient.from('barrios_geo').select('id, barrio, tipo, comuna_nombre, centro_lat, centro_lng').or(filtro).not('oculto', 'is', true).order('barrio'),
         supabaseClient.from('barrios_alias').select('alias, barrio_id, barrios_geo!inner(municipio, barrio)')
             .or(filtro, { referencedTable: 'barrios_geo' })
     ]);
@@ -83,7 +83,7 @@ async function cargarBarrios(municipioNombre) {
     (oficiales.data || []).forEach(b => {
         const etiqueta = b.tipo === 'vereda' ? 'Vereda' : (b.comuna_nombre ? `Comuna ${b.comuna_nombre}` : 'Barrio');
         opciones.push({ valor: b.barrio, etiqueta });
-        indice.set(norm(b.barrio), { id: b.id, nombre: b.barrio });
+        indice.set(norm(b.barrio), { id: b.id, nombre: b.barrio, lat: b.centro_lat, lng: b.centro_lng });
     });
     // Si la tabla de alias no existe o falla, se sigue solo con los oficiales
     (alias.error ? [] : (alias.data || [])).forEach(a => {
@@ -186,13 +186,8 @@ async function prepararPasoLugar() {
     try {
         const { indice } = await cargarBarrios(mun.nombre);
         const encontrado = indice.get(norm(usuario.barrio));
-        if (encontrado) {
-            res.barrioId = encontrado.id;
-            res.barrioNombre = encontrado.nombre;
-            mostrarAviso('');
-        } else {
-            mostrarAviso(`No encontramos "${usuario.barrio}" en la lista oficial de ${mun.nombre}. Al continuar te pediremos elegirlo.`);
-        }
+        if (encontrado) { res.barrioId = encontrado.id; res.barrioNombre = encontrado.nombre; }
+        mostrarAviso('');
     } catch (e) {
         registrarErrorApp('ciudadania.barriosResidencia', e);
     }
@@ -203,8 +198,8 @@ function marcarModo(modo) {
     estadoCA.lugarModo = modo;
     document.querySelectorAll('input[name="caLugar"]').forEach(r => { r.checked = r.value === modo; });
     const otro = $('caOtroLugar');
-    const necesitaElegir = modo === 'otro' || (modo === 'mio' && !estadoCA.residencia.barrioId);
-    if (otro) otro.hidden = !necesitaElegir || (modo === 'mio' && !$('caOtroLugar').dataset.forzado);
+    if (otro) otro.hidden = modo !== 'otro';
+    if (modo === 'otro') setTimeout(prepararMapaLugar, 50);
 
     const select = $('caMunicipio');
     if (select) {
@@ -220,17 +215,84 @@ async function cambiarMunicipio() {
     const select = $('caMunicipio');
     const mun = cache.municipios.find(m => String(m.id) === select?.value);
     const input = $('caBarrio');
-    if (input && input.dataset.municipio !== select?.value) input.value = '';
+    if (input && input.dataset.municipio && input.dataset.municipio !== select?.value && !estadoCA.desdeGPS) { input.value = ''; quitarPunto(); }
     if (input) input.dataset.municipio = select?.value || '';
-    llenarDatalist('caListaBarrios', []);
-    if (!mun) return;
+    estadoCA.desdeGPS = false;
+    if (mun && mapaLugar && !estadoCA.lugar.lat) centrarEnMunicipio(mun.nombre);
+}
+
+/* ---------- Mapa del lugar: el barrio se escribe, se busca en el mapa, se toma del GPS o se marca tocando ---------- */
+let mapaLugar = null, marcaLugar = null;
+const nominatim = 'https://nominatim.openstreetmap.org';
+const ayudaLugar = t => { const e = $('caUbicAyuda'); if (e) e.textContent = t; };
+const municipioElegido = () => (cache.municipios || []).find(m => String(m.id) === $('caMunicipio')?.value);
+function quitarPunto() { estadoCA.lugar.lat = estadoCA.lugar.lng = null; if (marcaLugar) { marcaLugar.remove(); marcaLugar = null; } }
+function ponerPunto(lat, lng, zoom) {
+    estadoCA.lugar.lat = lat; estadoCA.lugar.lng = lng;
+    if (!mapaLugar) return;
+    if (!marcaLugar) marcaLugar = L.marker([lat, lng], { draggable: true }).addTo(mapaLugar).on('dragend', e => { const p = e.target.getLatLng(); ponerPunto(p.lat, p.lng); });
+    else marcaLugar.setLatLng([lat, lng]);
+    mapaLugar.setView([lat, lng], zoom || Math.max(mapaLugar.getZoom(), 16));
+}
+async function centrarEnMunicipio(nombre) {
     try {
-        const { opciones } = await cargarBarrios(mun.nombre);
-        llenarDatalist('caListaBarrios', opciones);
-    } catch (e) {
-        registrarErrorApp('ciudadania.cambiarMunicipio', e);
-        mostrarToast('No se pudo cargar la lista de barrios.');
+        const j = await (await fetch(`${nominatim}/search?format=jsonv2&limit=1&countrycodes=co&q=${encodeURIComponent(nombre + ', Santander')}`)).json();
+        if (j && j[0] && mapaLugar && estadoCA.lugar.lat == null) mapaLugar.setView([+j[0].lat, +j[0].lon], 14);
+    } catch (e) {}
+}
+function prepararMapaLugar() {
+    const div = $('caMapa');
+    if (!div || !window.L) return;
+    div.hidden = false;
+    if (!mapaLugar) {
+        mapaLugar = L.map(div).setView([7.1, -73.11], 12);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(mapaLugar);
+        mapaLugar.on('click', e => { ponerPunto(e.latlng.lat, e.latlng.lng); nombreDesdePunto(e.latlng.lat, e.latlng.lng, false); });
+        const mun = municipioElegido();
+        if (mun) centrarEnMunicipio(mun.nombre);
     }
+    setTimeout(() => mapaLugar.invalidateSize(), 150);
+}
+// Con el punto, OpenStreetMap dice en qué barrio queda
+async function nombreDesdePunto(lat, lng, reemplazar) {
+    try {
+        const j = await (await fetch(`${nominatim}/reverse?format=jsonv2&zoom=16&addressdetails=1&lat=${lat}&lon=${lng}`)).json();
+        const a = (j && j.address) || {};
+        const barrio = a.neighbourhood || a.suburb || a.quarter || a.residential || a.hamlet || a.village || '';
+        const ciudad = a.city || a.town || a.municipality || a.village || '';
+        const mun = (cache.municipios || []).find(m => norm(m.nombre) === norm(ciudad));
+        const sel = $('caMunicipio');
+        if (mun && sel && sel.value !== String(mun.id)) { estadoCA.desdeGPS = true; sel.value = String(mun.id); cambiarMunicipio(); }
+        const input = $('caBarrio');
+        if (barrio && input && (reemplazar || !input.value.trim())) input.value = barrio;
+        ayudaLugar(barrio ? `📍 Punto marcado${barrio ? ' en ' + barrio : ''}. Si el nombre no es correcto, corrígelo arriba.` : '📍 Punto marcado. Escribe el nombre del barrio arriba.');
+    } catch (e) { ayudaLugar('📍 Punto marcado. Escribe el nombre del barrio arriba.'); }
+}
+async function buscarBarrio() {
+    prepararMapaLugar();
+    const texto = ($('caBarrio')?.value || '').trim(), mun = municipioElegido();
+    if (!mun) { mostrarToast('Primero selecciona el municipio.'); return; }
+    if (texto.length < 3) { mostrarToast('Escribe el nombre del barrio.'); return; }
+    ayudaLugar('Buscando en el mapa...');
+    try {
+        // Primero en los barrios que ya conoce EcoSTAN, luego en OpenStreetMap
+        const { indice } = await cargarBarrios(mun.nombre);
+        const propio = indice.get(norm(texto));
+        if (propio && propio.lat != null) { ponerPunto(propio.lat, propio.lng, 16); ayudaLugar(`📍 ${propio.nombre}. Puedes mover el punto si hace falta.`); return; }
+        const j = await (await fetch(`${nominatim}/search?format=jsonv2&limit=1&countrycodes=co&q=${encodeURIComponent(`${texto}, ${mun.nombre}, Santander`)}`)).json();
+        if (j && j[0]) { ponerPunto(+j[0].lat, +j[0].lon, 16); ayudaLugar('📍 Lo ubicamos en el mapa. Si no es ahí, toca el lugar correcto.'); }
+        else ayudaLugar('No lo encontramos en el mapa. Puedes continuar así o tocar el mapa para marcar el lugar.');
+    } catch (e) { ayudaLugar('No se pudo buscar en el mapa. Puedes continuar con el nombre escrito.'); }
+}
+function usarGPS() {
+    if (estadoCA.lugarModo !== 'otro') { const r = document.querySelector('input[name="caLugar"][value="otro"]'); if (r) { r.checked = true; marcarModo('otro'); $('caMunicipio').disabled = false; } }
+    prepararMapaLugar();
+    if (!navigator.geolocation) { mostrarToast('Tu celular no permite usar el GPS aquí.'); return; }
+    ayudaLugar('Buscando tu ubicación...');
+    navigator.geolocation.getCurrentPosition(p => {
+        ponerPunto(p.coords.latitude, p.coords.longitude, 17);
+        nombreDesdePunto(p.coords.latitude, p.coords.longitude, true);
+    }, () => ayudaLugar('No pudimos usar tu ubicación. Revisa que el GPS esté encendido y que la app tenga permiso.'), { enableHighAccuracy: true, timeout: 15000 });
 }
 
 async function confirmarLugar() {
@@ -241,19 +303,10 @@ async function confirmarLugar() {
         if (!res.municipioId) { mostrarToast('Elige el lugar de tu propuesta.'); return; }
         lugar.municipioId = res.municipioId;
         lugar.municipioNombre = res.municipioNombre;
-        if (res.barrioId) {
-            lugar.barrioId = res.barrioId;
-            lugar.barrioNombre = res.barrioNombre;
-            return pasarAPreguntas();
-        }
-        // Su barrio del perfil no está en la lista oficial: se lo pedimos aquí
-        const otro = $('caOtroLugar');
-        if (otro && otro.hidden) {
-            otro.dataset.forzado = '1';
-            otro.hidden = false;
-            $('caBarrio')?.focus();
-            return;
-        }
+        lugar.barrioId = res.barrioId;
+        lugar.barrioNombre = res.barrioNombre;
+        lugar.lat = lugar.lng = null;
+        return pasarAPreguntas();
     } else {
         const select = $('caMunicipio');
         const mun = cache.municipios.find(m => String(m.id) === select?.value);
@@ -262,22 +315,14 @@ async function confirmarLugar() {
         lugar.municipioNombre = mun.nombre;
     }
 
-    const texto = $('caBarrio')?.value || '';
-    if (!texto.trim()) { mostrarToast('Escribe y elige el barrio o vereda de la lista.'); return; }
-    try {
-        const { indice } = await cargarBarrios(lugar.municipioNombre);
-        const encontrado = indice.get(norm(texto));
-        if (!encontrado) {
-            mostrarToast('Ese barrio no está en la lista. Elige una de las opciones que aparecen al escribir.');
-            return;
-        }
-        lugar.barrioId = encontrado.id;
-        lugar.barrioNombre = encontrado.nombre;
-        pasarAPreguntas();
-    } catch (e) {
-        registrarErrorApp('ciudadania.confirmarLugar', e);
-        mostrarToast('No se pudo validar el barrio. Revisa tu conexión.');
-    }
+    const texto = ($('caBarrio')?.value || '').trim().slice(0, 120);
+    if (texto.length < 3) { mostrarToast('Escribe el nombre del barrio, vereda o sector.'); $('caBarrio')?.focus(); return; }
+    // Si el nombre coincide con un barrio conocido se enlaza; si no, se guarda tal como lo escribió
+    let encontrado = null;
+    try { encontrado = (await cargarBarrios(lugar.municipioNombre)).indice.get(norm(texto)); } catch (e) { registrarErrorApp('ciudadania.confirmarLugar', e); }
+    lugar.barrioId = encontrado ? encontrado.id : null;
+    lugar.barrioNombre = encontrado ? encontrado.nombre : texto;
+    pasarAPreguntas();
 }
 
 /* ---------- PASO 3: preguntas ---------- */
@@ -488,6 +533,9 @@ async function enviar() {
         const { error } = await supabaseClient.from('propuestas').insert([{
             municipio_id: estadoCA.lugar.municipioId,
             barrio_id: estadoCA.lugar.barrioId,
+            barrio_texto: estadoCA.lugar.barrioNombre || null,
+            latitud: estadoCA.lugar.lat,
+            longitud: estadoCA.lugar.lng,
             es_su_barrio: estadoCA.lugarModo === 'mio',
             categoria_ciudadano: estadoCA.categoria.id,
             texto_ciudadano: estadoCA.texto,
@@ -549,17 +597,8 @@ async function alEntrar() {
 }
 
 /* ---------- lista de barrios en "Datos personales" ---------- */
-async function actualizarBarriosPerfil() {
-    const municipio = $('perfilMunicipio')?.value;
-    llenarDatalist('perfilListaBarrios', []);
-    if (!municipio || !supabaseClient) return;
-    try {
-        const { opciones } = await cargarBarrios(municipio);
-        llenarDatalist('perfilListaBarrios', opciones);
-    } catch (e) {
-        registrarErrorApp('ciudadania.barriosPerfil', e);
-    }
-}
+// El barrio del perfil se escribe libremente (ya no se elige de una lista)
+async function actualizarBarriosPerfil() {}
 
 /* ---------- Mis propuestas ---------- */
 const ESTADO_TXT = { recibida: 'Recibida', en_revision: 'En revisión', radicada: 'Radicada', respondida: 'Respondida', cerrada: 'Cerrada', descartada: 'Descartada' };
@@ -674,5 +713,5 @@ export function iniciarCiudadania() {
 
 Object.assign(window, {
     caVolver: volver, caIrPaso: irPaso, caElegirCategoria: elegirCategoria,
-    caConfirmarLugar: confirmarLugar, caIrRevision: irRevision, caEnviar: enviar, caDescartar: descartar
+    caConfirmarLugar: confirmarLugar, caBuscarBarrio: buscarBarrio, caUsarGPS: usarGPS, caIrRevision: irRevision, caEnviar: enviar, caDescartar: descartar
 });

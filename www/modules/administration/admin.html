@@ -15,6 +15,7 @@
 
     <link rel="stylesheet" href="admin.css">
     <link rel="stylesheet" href="ciudadania-admin.css">
+    <link rel="stylesheet" href="rutas-empresa.css">
 </head>
 <body>
 <div class="app-shell">
@@ -283,15 +284,18 @@
 
         <!-- MÓDULO DE RUTAS Y LOGÍSTICA -->
         <div id="panelRutas" style="display: none;">
+            <!-- Importar PDF y Barrido (rutas-empresa.js) -->
+            <div data-rsec="importar" id="rtImportar"></div>
+            <div data-rsec="barrido" id="rtBarrido"></div>
             <!-- HOY -->
-            <div class="card-admin-banner">
+            <div class="card-admin-banner" data-rsec="mapa">
                 <h3>🚛 Rutas de hoy <small id="rutasHoyFecha" style="font-weight:400; color:#666; font-size:13px;"></small></h3>
                 <p class="rt-ayuda">Cada ruta pasa sola de <b>Programada</b> a <b>En curso</b> a la hora indicada. Después, el operador (CicloGo) o tú cambian el estado y registran las novedades del camino.</p>
                 <div id="rutasHoy" class="rt-grid"></div>
             </div>
 
             <!-- ARMAR RUTA EN EL MAPA -->
-            <div class="card-admin-banner" id="cardMapaRutas">
+            <div class="card-admin-banner" id="cardMapaRutas" data-rsec="mapa">
                 <h3 id="rtTitulo">🗺️ Crear ruta desde el mapa</h3>
                 <div class="rt-pasos">
                     <div class="rt-paso"><b>1</b> Elige municipio y toca los barrios en el mapa</div>
@@ -302,15 +306,19 @@
                     <div>
                         <div class="rt-barra">
                             <select id="mapaRutaMun" onchange="cargarBarriosMapa()"><option>Bucaramanga</option><option>Floridablanca</option><option>Girón</option><option>Piedecuesta</option></select>
-                            <button type="button" class="btn-chat-admin" onclick="descargarLimitesOSM()" title="Trae los barrios de OpenStreetMap">⬇️ Cargar límites de barrios</button>
+                            <button type="button" class="btn-chat-admin" onclick="descargarLimitesOSM()" title="Trae los barrios de OpenStreetMap (los mismos del mapa)">⬇️ Actualizar barrios desde el mapa</button>
                             <button type="button" class="btn-chat-admin" onclick="agregarBarrioManual()" title="Escribe el nombre y toca el mapa">➕ Agregar barrio</button>
                             <span id="planComunas" class="rt-comunas"></span>
                         </div>
                         <p id="mapaRutaInfo" class="rt-info"></p>
                         <div id="mapaRutas"></div>
-                        <p class="rt-leyenda">Cada color es una comuna · <span class="rt-dot" style="background:#2563eb"></span> Seleccionado ahora · <span class="rt-dot" style="background:#fff; border:2px dashed #d97706; box-sizing:border-box;"></span> Ya está en otra ruta</p>
+                        <p class="rt-leyenda">Cada color es una comuna (líneas punteadas = límites de comuna) · <span class="rt-dot" style="background:#2563eb"></span> Seleccionado ahora · <span class="rt-dot" style="background:#fff; border:2px dashed #d97706; box-sizing:border-box;"></span> Ya está en otra ruta</p>
                     </div>
                     <div class="rt-form">
+                        <label>Empresa de aseo</label>
+                        <div id="planEmpresaCont"><select id="planEmpresa"><option value="">— Sin empresa —</option></select></div>
+                        <label>Servicio</label>
+                        <select id="planTipo"><option value="recoleccion">🚛 Recolección</option><option value="barrido">🧹 Barrido y limpieza</option></select>
                         <label>Nombre de la ruta</label>
                         <input type="text" id="planNombre" placeholder="Ej: Ruta norte – lunes">
                         <label>Días de paso</label>
@@ -321,7 +329,7 @@
                             <div><label>Hora de inicio</label><input type="time" id="planHora"></div>
                             <div><label>Color</label><input type="color" id="planColor" value="#2563eb" onchange="refrescarEstiloBarrios()"></div>
                         </div>
-                        <label>Servicio</label>
+                        <label>Descripción del servicio</label>
                         <input type="text" id="planServicio" value="Recolección de residuos ordinarios">
                         <label>Barrios de la ruta (ordénalos con ↑ ↓)</label>
                         <input type="search" id="planBuscar" placeholder="🔎 Buscar barrio para agregar" oninput="filtrarBuscadorBarrios()">
@@ -338,13 +346,13 @@
             </div>
 
             <!-- RUTAS PROGRAMADAS -->
-            <div class="card-admin-banner">
+            <div class="card-admin-banner" data-rsec="mapa">
                 <h3>📋 Rutas programadas</h3>
                 <div id="planesGuardados" class="rt-grid"></div>
             </div>
 
             <!-- DETALLE POR BARRIO (lo que ve el ciudadano) -->
-            <details class="card-admin-banner">
+            <details class="card-admin-banner" data-rsec="mapa">
                 <summary style="cursor:pointer; font-weight:700;">🏘️ Detalle por barrio (lo que ve el ciudadano en la app)</summary>
                 <div class="filters-card" style="margin-top:14px; box-shadow:none; padding:0;">
                     <div class="filter-group"><label>Municipio</label>

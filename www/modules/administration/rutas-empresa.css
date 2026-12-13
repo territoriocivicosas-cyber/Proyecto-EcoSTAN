@@ -1,0 +1,43 @@
+/* Importar rutas (PDF) y Barrido · rutas-empresa.js */
+.re-fija { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; font-weight: 600; }
+.re-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
+.re-kpis > div { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; }
+.re-kpis b { display: block; font-size: 1.5rem; color: #0f172a; }
+.re-kpis span { font-size: 12px; color: #64748b; }
+.re-kpis .ok { border-color: #bbf7d0; background: #f0fdf4; }
+.re-kpis .med { border-color: #fde68a; background: #fffbeb; }
+.re-kpis .mal { border-color: #fecaca; background: #fef2f2; }
+.re-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 14px; align-items: start; }
+@media (max-width: 900px) { .re-layout { grid-template-columns: 1fr; } }
+.re-mapa { height: 460px; border-radius: 12px; border: 1px solid #e2e8f0; }
+.re-rutas { max-height: 500px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.re-ruta { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; background: #fff; }
+.re-ruta summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.re-ruta summary small { width: 100%; color: #64748b; padding-left: 26px; }
+.re-ruta ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+.re-ruta li { margin: 3px 0; }
+.re-ruta li.re-sin_ubicar { color: #b91c1c; }
+.re-ruta li.re-aproximado { color: #92400e; }
+.re-ruta li.re-tramo { color: #334155; list-style: none; margin-left: -14px; }
+.re-chip { display: inline-block; border: 1px solid #cbd5e1; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; background: #fff; }
+.re-reco { color: #1d4ed8; border-color: #bfdbfe; }
+.re-barrido { color: #047857; border-color: #a7f3d0; }
+.re-aceptada { color: #15803d; border-color: #bbf7d0; }
+.re-descartada { color: #64748b; }
+.re-borrador { color: #b45309; border-color: #fde68a; }
+.re-exito { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px; margin-top: 10px; }
+.re-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.re-tabs button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+.re-tabs button.activo { background: #14532d; border-color: #14532d; color: #fff; }
+.re-codigo { background: #f1f5f9; padding: 3px 8px; border-radius: 6px; letter-spacing: 2px; font-weight: 700; }
+.re-lista { max-height: 430px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.re-op { display: flex; gap: 8px; align-items: center; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 8px 10px; cursor: pointer; text-align: right; }
+.re-op:hover { border-color: #94a3b8; }
+.re-metas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.re-meta { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; background: #fff; }
+.re-meta small { color: #64748b; }
+.re-meta-top { display: flex; justify-content: space-between; align-items: start; gap: 6px; }
+.re-barra { height: 10px; background: #f1f5f9; border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
+.re-barra span { display: block; height: 100%; border-radius: 999px; }
+.re-meta-num { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: #475569; }
+.re-meta-num b { font-size: 1.3rem; }

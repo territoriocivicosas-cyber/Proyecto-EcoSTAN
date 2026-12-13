@@ -10,6 +10,7 @@ import { RUTAS, datosAdminApp, guardarDependenciaAdmin, cerrarSesionGlobal } fro
 import { crearAnalitica } from './analitica.js';
 import { crearTerritorios } from './territorios.js';
 import { crearCiudadaniaAdmin } from './ciudadania-admin.js';
+import { crearRutasEmpresa } from './rutas-empresa.js';
 import { escaparHtml as escaparHTML, normalizarTexto as normTxt, fechaLocalISO as hoyLocal, alDOMListo } from '../../core/utils.js';
 
 let dependenciaUsuario = datosAdminApp().dependencia;
@@ -273,7 +274,7 @@ async function cargarDatosBandeja() {
         if (cardTotal) cardTotal.style.display = 'none';
         if (tablaContainer) tablaContainer.style.display = 'none';
         if (filtrosCard) filtrosCard.style.display = (tabla === 'analitica_kpi' || tabla === 'plan_premium') ? 'flex' : 'none';
-        if (tabla === 'gestion_rutas') cargarRutas();
+        if (tabla === 'gestion_rutas') { cargarRutas(); mostrarSeccionRutas(seccionRutas); }
         else if (tabla === 'superadmin_panel') { cargarSuperadmin(); mostrarSeccionSuper(seccionSuper); }
         else if (tabla === 'inicio_resumen') cargarResumen();
         else if (esOperacion) cargarOperacion(tabla);
@@ -1513,7 +1514,10 @@ const MENU_AREAS = [
         { v: 'reportes_violencia_animal', ico: '🐾', t: 'Violencia animal' },
         { v: 'propuestas_ciudadania', ico: '🗳️', t: 'Propuestas ciudadanas' },
         { v: 'reportes_ciudadania', ico: '💡', t: 'Ciudadanía activa (anterior)' }] },
-    { area: 'Logística y operación', items: [{ v: 'gestion_rutas', ico: '🚛', t: 'Rutas de recolección' }] },
+    { area: 'Logística y operación', items: [
+        { v: 'gestion_rutas', sec: 'mapa', ico: '🚛', t: 'Rutas de recolección' },
+        { v: 'gestion_rutas', sec: 'importar', ico: '📄', t: 'Importar rutas (PDF)' },
+        { v: 'gestion_rutas', sec: 'barrido', ico: '🧹', t: 'Barrido y cuadrillas' }] },
     { area: 'Operación de recicladores', items: [
         { v: 'operacion_recicladores', ico: '🚚', t: 'Recicladores' },
         { v: 'operacion_pesajes', ico: '⚖️', t: 'Báscula y pesajes' },
@@ -1543,7 +1547,7 @@ const COLUMNAS_RESUMEN = {
     reportes_violencia_animal: 'id,codigo,estado,created_at,municipio,tipo_situacion,nombre_reporte',
     reportes_ciudadania: 'id,codigo,estado,created_at,tipo_propuesta'
 };
-let seccionSuper = 'usuarios', contadores = {}, ultimosReportes = [], temporizadorContadores = null;
+let seccionSuper = 'usuarios', seccionRutas = 'mapa', contadores = {}, ultimosReportes = [], temporizadorContadores = null;
 
 function etiquetaRol() {
     if (esSuperadmin) return 'Superadministrador';
@@ -1570,7 +1574,7 @@ function construirMenuLateral() {
         const items = a.items.filter(i => disponibles.has(i.v));
         if (!items.length) return '';
         return `<div class="sb-area"><div class="sb-area-t">${escaparHTML(a.area)}</div>` + items.map(i => {
-            const activo = i.v === actual && (!i.sec || i.sec === seccionSuper);
+            const activo = i.v === actual && (!i.sec || i.sec === secDe(i.v));
             const n = contadores[i.v] ? contadores[i.v].pend : 0;
             return `<button type="button" class="sb-item${activo ? ' activo' : ''}" onclick="irAModulo('${i.v}'${i.sec ? `, '${i.sec}'` : ''})">
                 <span class="sb-ico">${i.ico}</span><span class="sb-txt">${escaparHTML(i.t)}</span>${n ? `<span class="sb-badge">${n}</span>` : ''}</button>`;
@@ -1584,11 +1588,23 @@ function actualizarTituloModulo() {
     if (!sel) return;
     let area = 'General', titulo = 'Resumen general';
     MENU_AREAS.forEach(a => a.items.forEach(i => {
-        if (i.v === sel.value && (!i.sec || i.sec === seccionSuper)) { area = a.area; titulo = i.t; }
+        if (i.v === sel.value && (!i.sec || i.sec === secDe(i.v))) { area = a.area; titulo = i.t; }
     }));
     const c = document.getElementById('crumb'), t = document.getElementById('tituloModulo');
     if (c) c.textContent = area;
     if (t) t.textContent = titulo;
+}
+
+const secDe = v => v === 'gestion_rutas' ? seccionRutas : seccionSuper;
+
+// Rutas tiene tres secciones: el mapa de rutas, importar PDF y barrido (rutas-empresa.js)
+function mostrarSeccionRutas(sec) {
+    seccionRutas = sec || 'mapa';
+    document.querySelectorAll('#panelRutas > [data-rsec]').forEach(c => { c.style.display = (c.dataset.rsec === seccionRutas) ? '' : 'none'; });
+    if (seccionRutas === 'importar') rutasEmpresa.pintarImportar();
+    else if (seccionRutas === 'barrido') rutasEmpresa.pintarBarrido();
+    else if (mapaRutas) setTimeout(() => mapaRutas.invalidateSize(), 200);
+    actualizarTituloModulo();
 }
 
 function mostrarSeccionSuper(sec) {
@@ -1601,9 +1617,11 @@ function irAModulo(valor, sec) {
     const sel = document.getElementById('selectBandeja');
     if (!sel || !Array.from(sel.options).some(o => o.value === valor)) return;
     if (valor === 'superadmin_panel') seccionSuper = sec || seccionSuper || 'usuarios';
+    if (valor === 'gestion_rutas') seccionRutas = sec || 'mapa';
     sel.value = valor;
     cambiarBandeja();
     if (valor === 'superadmin_panel') mostrarSeccionSuper(seccionSuper);
+    if (valor === 'gestion_rutas') mostrarSeccionRutas(seccionRutas);
     construirMenuLateral();
     alternarSidebar(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1744,11 +1762,13 @@ function iniciarMapaRutas() {
     }
     setTimeout(() => mapaRutas.invalidateSize(), 250);
     if (!mapaRutasListo) { mapaRutasListo = true; cargarBarriosMapa(); } else refrescarEstiloBarrios();
+    rutasEmpresa.cargarEmpresas().then(() => { const c = document.getElementById('planEmpresaCont'); if (c) c.innerHTML = rutasEmpresa.selectorEmpresa('planEmpresa'); });
 }
 
 async function cargarBarriosMapa() {
     const mun = document.getElementById('mapaRutaMun').value;
     capaBarrios.clearLayers(); capasPorBarrio = {};
+    dibujarComunasMapa(mun);
     const { data, error } = await supabaseClient.from('barrios_geo').select('id,barrio,municipio,geojson,centro_lat,centro_lng,comuna,comuna_nombre,fuente')
         .eq('municipio', mun).not('oculto', 'is', true).order('barrio');
     if (error) { infoMapaRuta('Error: ' + error.message + ' (¿ejecutaste el SQL de barrios ocultos?)', true); return; }
@@ -1872,6 +1892,7 @@ function limpiarPlanRuta() {
     if (capaRecorrido) capaRecorrido.clearLayers();
     ['planNombre', 'planHora', 'planBuscar'].forEach(i => { const e = document.getElementById(i); if (e) e.value = ''; });
     document.getElementById('planServicio').value = 'Recolección de residuos ordinarios';
+    document.getElementById('planTipo').value = 'recoleccion';
     marcarDiasRuta('');
     document.getElementById('rtTitulo').textContent = '🗺️ Crear ruta desde el mapa';
     document.getElementById('btnGuardarPlan').textContent = '💾 Guardar ruta';
@@ -1914,17 +1935,27 @@ function dibujarRecorrido() {
 }
 
 /* ---------- Barrios del mapa ----------
-   Los barrios vienen de OpenStreetMap (nombres reales que usa la gente). En Floridablanca, el plano de
-   Planeación (data/floridablanca_barrios.json) ya no se usa como lista de barrios: solo sirve para saber
-   a qué comuna pertenece cada barrio. Los barrios que falten se agregan a mano tocando el mapa. */
-let comunasFlorida = null;
+   Los barrios vienen de OpenStreetMap (los mismos nombres que se ven en el mapa). Los límites de las
+   8 comunas y las veredas de Floridablanca también son de OpenStreetMap (data/floridablanca_comunas.json):
+   se dibujan de fondo y sirven para saber a qué comuna pertenece cada barrio. Si falta un barrio,
+   se agrega tocando el mapa o al importar el PDF de una empresa. */
+let comunasFlorida = null, capaComunas = null;
 async function cargarComunasFloridablanca() {
     if (comunasFlorida) return comunasFlorida;
     try {
-        const r = await fetch('data/floridablanca_barrios.json?v=2');
-        comunasFlorida = r.ok ? (await r.json()).features : [];
+        const r = await fetch('data/floridablanca_comunas.json?v=1');
+        comunasFlorida = r.ok ? (await r.json()).features.filter(f => f.properties.tipo === 'comuna')
+            .map(f => ({ ...f, properties: { ...f.properties, comuna: f.properties.numero, comuna_nombre: f.properties.nombre } })) : [];
     } catch (e) { comunasFlorida = []; }
     return comunasFlorida;
+}
+async function dibujarComunasMapa(mun) {
+    if (!capaComunas) capaComunas = L.featureGroup().addTo(mapaRutas);
+    capaComunas.clearLayers();
+    if (mun !== 'Floridablanca') return;
+    (await cargarComunasFloridablanca()).forEach(f => L.geoJSON(f, { interactive: false,
+        style: { color: COLORES_COMUNA[f.properties.comuna] || '#64748b', weight: 2, dashArray: '5 4', fillColor: COLORES_COMUNA[f.properties.comuna] || '#94a3b8', fillOpacity: 0.06 } }).addTo(capaComunas));
+    capaComunas.bringToBack();
 }
 
 function puntoEnPoligono(lng, lat, anillo) {
@@ -1944,7 +1975,7 @@ async function comunaDePunto(municipio, lat, lng) {
     for (const f of secs) {
         const g = f.geometry || {}, polis = g.type === 'MultiPolygon' ? g.coordinates : (g.type === 'Polygon' ? [g.coordinates] : []);
         if (polis.some(p => puntoEnPoligono(lng, lat, p[0]))) { mejor = f; dMin = 0; break; }
-        const d = Math.hypot((f.properties.centro_lat || 0) - lat, (f.properties.centro_lng || 0) - lng);
+        const c = L.geoJSON(f).getBounds().getCenter(), d = Math.hypot(c.lat - lat, c.lng - lng);
         if (d < dMin) { dMin = d; mejor = f; }
     }
     if (!mejor || dMin > 0.02) return { comuna: null, comuna_nombre: null };   // ~2 km: fuera del casco urbano
@@ -1955,8 +1986,8 @@ async function descargarLimitesOSM() {
     const mun = document.getElementById('mapaRutaMun').value;
     if (!window.osmtogeojson) { infoMapaRuta('No se pudo cargar el conversor de mapas (osmtogeojson).', true); return; }
     infoMapaRuta(`Descargando barrios de ${mun} desde OpenStreetMap (puede tardar hasta un minuto)...`);
-    const q = `[out:json][timeout:90];area["name"="${mun}"]["boundary"="administrative"]->.m;
-(relation(area.m)["boundary"="administrative"]["admin_level"~"^(9|10)$"];relation(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];way(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];node(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];);out geom;`;
+    const q = `[out:json][timeout:90];rel["name"="${mun}"]["boundary"="administrative"](6.6,-73.6,7.6,-72.7);map_to_area->.m;
+(relation(area.m)["boundary"="administrative"]["admin_level"~"^(9|10)$"];relation(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];way(area.m)["place"~"^(suburb|neighbourhood|quarter)$"];node(area.m)["place"~"^(suburb|neighbourhood|quarter|hamlet)$"];);out geom;`;
     try {
         const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
         if (!r.ok) throw new Error('Overpass respondió ' + r.status);
@@ -1966,7 +1997,7 @@ async function descargarLimitesOSM() {
         const vistos = new Set(), filas = [];
         for (const f of fc.features) {
             const nombre = f.properties && (f.properties.name || (f.properties.tags && f.properties.tags.name));
-            if (!nombre || !f.geometry || !/Polygon|Point/.test(f.geometry.type)) continue;
+            if (!nombre || !f.geometry || !/Polygon|Point/.test(f.geometry.type) || /^(Comuna|Perímetro)/i.test(nombre)) continue;
             const k = normNombre(nombre);
             if (vistos.has(k)) continue;
             vistos.add(k);
@@ -1981,7 +2012,7 @@ async function descargarLimitesOSM() {
         // El plano de Planeación (sectores con nombres que no corresponden) queda oculto; no se borra porque puede tener propuestas asociadas
         if (mun === 'Floridablanca') {
             const nombres = new Set(filas.map(f => normNombre(f.barrio)));
-            const { data: viejos } = await supabaseClient.from('barrios_geo').select('id,barrio').eq('municipio', mun).ilike('fuente', 'Secretar%');
+            const { data: viejos } = await supabaseClient.from('barrios_geo').select('id,barrio').eq('municipio', mun).or('fuente.ilike.Secretar%,fuente.ilike.Alcald%');
             const ocultar = (viejos || []).filter(v => !nombres.has(normNombre(v.barrio))).map(v => v.id);
             if (ocultar.length) await supabaseClient.from('barrios_geo').update({ oculto: true }).in('id', ocultar);
         }
@@ -2032,8 +2063,11 @@ async function guardarPlanRuta() {
     const fila = {
         nombre, municipio: document.getElementById('mapaRutaMun').value, color: document.getElementById('planColor').value,
         barrios: planBarrios, geometria: planGeometria, distancia_m: planDistancia, duracion_s: planDuracion,
-        dias, hora, tipo_servicio: document.getElementById('planServicio').value.trim() || 'Recolección de residuos ordinarios', updated_at: new Date().toISOString()
+        dias, hora, tipo_servicio: document.getElementById('planServicio').value.trim() || 'Recolección de residuos ordinarios', updated_at: new Date().toISOString(),
+        servicio: document.getElementById('planTipo').value || 'recoleccion'
     };
+    const emp = document.getElementById('planEmpresa');
+    if (emp && emp.value) fila.organizacion_id = emp.value;
     const t = supabaseClient.from('rutas_planes');
     const { data, error } = planEditandoId ? await t.update(fila).eq('id', planEditandoId).select() : await t.insert([{ ...fila, activo: true, estado_hoy: 'programada', fecha_estado: hoyLocal(), creado_por: emailActual }]).select();
     if (error || !data || !data[0]) { infoMapaRuta('No se pudo guardar: ' + ((error && error.message) || 'sin respuesta') + ' (¿ejecutaste el SQL 28?)', true); return; }
@@ -2094,8 +2128,8 @@ function pintarPlanesGuardados() {
         const pasaHoy = planPasaHoy(p) && p.activo !== false;
         const chip = p.activo === false ? chipEstado('suspendida').replace('Suspendida', 'Pausada') : (pasaHoy ? chipEstado(p.estado_hoy || 'programada') : '<span class="rt-chip rt-programada">🕒 Programada</span>');
         return `<div class="rt-card">
-            <div class="rt-card-top"><span class="rt-barrita" style="background:${escaparHTML(p.color || '#2563eb')}"></span><div style="flex:1;"><strong>${escaparHTML(p.nombre)}</strong><br><small>${escaparHTML(p.dias || 'Sin días')} · 🕒 ${escaparHTML(p.hora || '--:--')}</small></div>${chip}</div>
-            <div class="rt-barrios">${(p.barrios || []).length} barrio(s)${p.distancia_m ? ' · ' + (p.distancia_m / 1000).toFixed(1) + ' km' : ''} · ${escaparHTML(p.municipio || '')}</div>
+            <div class="rt-card-top"><span class="rt-barrita" style="background:${escaparHTML(p.color || '#2563eb')}"></span><div style="flex:1;"><strong>${p.servicio === 'barrido' ? '🧹 ' : ''}${escaparHTML(p.nombre)}</strong><br><small>${escaparHTML(p.dias || 'Sin días')} · 🕒 ${escaparHTML(p.hora || '--:--')}${p.hora_fin ? '–' + escaparHTML(p.hora_fin) : ''}${p.organizacion_id ? ' · ' + escaparHTML(rutasEmpresa.nombreEmpresa(p.organizacion_id)) : ''}</small></div>${chip}</div>
+            <div class="rt-barrios">${(p.barrios || []).length} barrio(s)${(p.tramos || []).length ? ' · ' + p.tramos.length + ' tramo(s)' : ''}${p.distancia_m ? ' · ' + (p.distancia_m / 1000).toFixed(1) + ' km' : ''} · ${escaparHTML(p.municipio || '')}</div>
             <div class="rt-acciones"><button type="button" class="rt-btn" data-ruta="ver" data-id="${p.id}">👁 Ver en mapa</button><button type="button" class="rt-btn" data-ruta="editar" data-id="${p.id}">✏️ Editar</button>
             <button type="button" class="rt-btn" data-ruta="pausa" data-id="${p.id}">${p.activo === false ? '▶ Reanudar' : '⏸ Pausar'}</button><button type="button" class="rt-btn rt-mal" data-ruta="borrar" data-id="${p.id}">🗑️</button></div></div>`;
     }).join('') : '<div class="rt-vacio">Todavía no hay rutas. Crea la primera desde el mapa.</div>';
@@ -2109,6 +2143,8 @@ function cargarPlanEnFormulario(p) {
     document.getElementById('planColor').value = p.color || '#2563eb';
     document.getElementById('planHora').value = p.hora || '';
     document.getElementById('planServicio').value = p.tipo_servicio || 'Recolección de residuos ordinarios';
+    document.getElementById('planTipo').value = p.servicio || 'recoleccion';
+    const emp = document.getElementById('planEmpresa'); if (emp && emp.tagName === 'SELECT') emp.value = p.organizacion_id || '';
     marcarDiasRuta(p.dias);
     dibujarRecorrido(); refrescarEstiloBarrios();
 }
@@ -2464,6 +2500,10 @@ const analitica = crearAnalitica({
     umbral: () => UMBRAL_EFICIENCIA, rol: () => ({ superadmin: esSuperadmin, dep: dependenciaUsuario }),
     filtros: () => ({ mun: document.getElementById('filtroMunicipio').value, d1: document.getElementById('filtroFechaInicio').value, d2: document.getElementById('filtroFechaFin').value }),
     puede: v => bandejaDisponible(v), competencia: filtrarPorCompetencia, bitacora: () => renderBitacora(null), crearRuta: crearRutaSugerida, fmtHoras: formatoHoras, alcance: () => alcanceActual
+});
+const rutasEmpresa = crearRutasEmpresa({
+    db: supabaseClient, esc: escaparHTML, alcance: () => alcanceActual, email: () => emailActual,
+    refrescarRutas: () => { cargarPlanesGuardados(); cargarRutas(); }
 });
 const territorios = crearTerritorios({
     db: supabaseClient, esc: escaparHTML, puente: puenteCiclo, puenteError: () => puenteCiclo.ultimoError,

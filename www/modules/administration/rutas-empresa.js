@@ -1,0 +1,578 @@
+/* ============================================================
+   RUTAS DE EMPRESAS DE ASEO · Importar PDF y Barrido
+   1) Importar: la empresa sube el PDF de frecuencias y horarios (recolección o barrido). La función
+      importar-rutas-pdf lo lee con IA, aquí se emparejan los sectores con los barrios del mapa,
+      se muestra el resumen y, al aceptar, se crean las rutas (rutas_planes).
+   2) Barrido: cuadrillas, operarios (entran a CicloGo con un código), mapa en vivo
+      (en línea / descanso / desconectado), horas trabajadas y metas con % de cumplimiento.
+   ============================================================ */
+export function crearRutasEmpresa(ctx) {
+    const db = ctx.db, esc = ctx.esc;
+    const el = id => document.getElementById(id);
+    const MUNICIPIOS = ['Bucaramanga', 'Floridablanca', 'Girón', 'Piedecuesta'];
+    const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+    const COLORES = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#db2777', '#65a30d', '#ca8a04', '#4f46e5', '#0d9488', '#be123c'];
+    const ESTADOS_OP = { en_linea: ['🟢', 'En línea', '#16a34a'], descanso: ['🟡', 'En descanso', '#d97706'], desconectado: ['⚪', 'Desconectado', '#94a3b8'] };
+    const INDICADORES = {
+        horas_efectivas: ['Horas efectivas trabajadas', 'h'], km_barridos: ['Kilómetros barridos', 'km'], barrios_cubiertos: ['Barrios cubiertos', 'barrios'],
+        asistencia: ['Asistencia', '%'], puntualidad: ['Puntualidad al inicio', '%'], cumplimiento_ruta: ['Cumplimiento de la ruta asignada', '%']
+    };
+    const ROM = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+    const VACIAS = new Set(['el', 'la', 'los', 'las', 'de', 'del', 'barrio', 'sector', 'ciudadela', 'urbanizacion', 'conjunto', 'y']);
+    const clave = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\(.*?\)/g, ' ')
+        .replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).map(w => ROM[w] ? String(ROM[w]) : w).filter(w => !VACIAS.has(w)).join('').replace(/s\b/g, '');
+    const aviso = (id, t, ok) => { const e = el(id); if (e) { e.textContent = t || ''; e.style.color = ok ? '#15803d' : (ok === null ? '#555' : '#b91c1c'); } };
+    const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+    const fmtHora = iso => iso ? new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' }) : '—';
+    const haceMin = iso => { if (!iso) return 'sin señal'; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'ahora' : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h ${m % 60} min`; };
+    const abrevDias = d => (d || []).map(x => x.slice(0, 3)).join('-');
+
+    let empresas = [], comunasCache = {};
+    const al = () => ctx.alcance() || {};
+    const miEmpresa = () => { const o = al().organizacion; return o && /^empresa_aseo/.test(o.tipo || '') ? o : null; };
+    async function cargarEmpresas() {
+        const { data } = await db.from('organizaciones').select('id,nombre,tipo,activo').in('tipo', ['empresa_aseo_publica', 'empresa_aseo_privada']).order('nombre');
+        empresas = data || [];
+        return empresas;
+    }
+    function selectorEmpresa(id, actual) {
+        const mia = miEmpresa();
+        if (mia) return `<input type="hidden" id="${id}" value="${mia.id}"><div class="re-fija">🚛 ${esc(mia.nombre)}</div>`;
+        return `<select id="${id}"><option value="">— Elige la empresa de aseo —</option>${empresas.map(e => `<option value="${e.id}" ${e.id === actual ? 'selected' : ''}>${esc(e.nombre)}${e.activo === false ? ' (suspendida)' : ''}</option>`).join('')}</select>`;
+    }
+    const nombreEmpresa = id => (empresas.find(e => e.id === id) || miEmpresa() || {}).nombre || 'Sin empresa';
+    async function comunas(mun) {
+        if (mun !== 'Floridablanca') return [];
+        if (comunasCache[mun]) return comunasCache[mun];
+        try { const r = await fetch('data/floridablanca_comunas.json?v=1'); comunasCache[mun] = r.ok ? (await r.json()).features : []; } catch (e) { comunasCache[mun] = []; }
+        return comunasCache[mun];
+    }
+    function mapaNuevo(id) {
+        const m = L.map(id).setView([7.07, -73.09], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(m);
+        setTimeout(() => m.invalidateSize(), 200);
+        return m;
+    }
+    async function dibujarComunas(mapa, mun) {
+        (await comunas(mun)).forEach(f => L.geoJSON(f, { style: { color: '#64748b', weight: 1, dashArray: '4 3', fill: false }, interactive: false }).addTo(mapa));
+    }
+
+    /* ================= 1) IMPORTAR PDF ================= */
+    let imp = null;   // { id, municipio, organizacion_id, archivo, rutas: [{..., incluir, color, items:[{nombre, estado, barrio, lat, lng}]}] }
+    let mapaImp = null, capaImp = null, ubicando = null;
+
+    async function pintarImportar() {
+        const c = el('rtImportar'); if (!c) return;
+        await cargarEmpresas();
+        c.innerHTML = `<div class="card-admin-banner">
+            <h3>📄 Importar rutas desde el PDF de la empresa</h3>
+            <p class="rt-ayuda">Sube el PDF de <b>frecuencias y horarios</b> (recolección diurna, nocturna o barrido). La plataforma lo lee, lo cruza con los barrios del mapa y te muestra un resumen. <b>Nada se guarda hasta que aceptes.</b></p>
+            <div class="form-banner-grid">
+                <div class="form-banner-group"><label>Empresa de aseo</label>${selectorEmpresa('impEmpresa')}</div>
+                <div class="form-banner-group"><label>Municipio</label><select id="impMun">${MUNICIPIOS.map(m => `<option ${m === 'Floridablanca' ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+                <div class="form-banner-group"><label>Archivo PDF (máx. 6 MB)</label><input type="file" id="impArchivo" accept="application/pdf"></div>
+                <div class="form-banner-group" style="align-self:end;"><button type="button" class="btn-publicar-banner" id="impBtnLeer" onclick="reImpLeer()">🔎 Leer PDF</button></div>
+            </div>
+            <p id="impAviso" class="rt-info"></p>
+            <div id="impResultado"></div>
+        </div>
+        <div class="card-admin-banner"><h3>🗂️ Importaciones anteriores</h3><div id="impHistorial">Cargando...</div></div>`;
+        pintarHistorial();
+    }
+
+    async function pintarHistorial() {
+        const c = el('impHistorial'); if (!c) return;
+        const { data, error } = await db.from('importaciones_rutas').select('id,created_at,municipio,archivo_nombre,servicio,estado,creado_por,aceptado_por,aceptado_at,rutas_creadas,organizacion_id').order('created_at', { ascending: false }).limit(30);
+        if (error) { c.innerHTML = `<span style="color:#b91c1c;">${esc(error.message)}</span>`; return; }
+        c.innerHTML = (data || []).length ? `<div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Fecha</th><th>Empresa</th><th>Archivo</th><th>Servicio</th><th>Estado</th><th>Rutas</th></tr></thead><tbody>
+            ${data.map(i => `<tr><td>${new Date(i.created_at).toLocaleString('es-CO')}</td><td>${esc(nombreEmpresa(i.organizacion_id))}</td><td>${esc(i.archivo_nombre || '')}<br><small>${esc(i.municipio)} · ${esc(i.creado_por || '')}</small></td>
+              <td>${esc(i.servicio)}</td><td><span class="re-chip re-${i.estado}">${i.estado === 'aceptada' ? '✅ Aceptada' : i.estado === 'descartada' ? '✖ Descartada' : '📝 Borrador'}</span>${i.aceptado_por ? `<br><small>${esc(i.aceptado_por)}</small>` : ''}</td>
+              <td>${i.rutas_creadas || 0}${i.estado === 'borrador' ? ` <button type="button" class="rt-btn" onclick="reImpAbrir(${i.id})">Revisar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+            : '<div class="rt-vacio">Aún no se ha importado ningún PDF.</div>';
+    }
+
+    const aBase64 = f => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => mal(r.error); r.readAsDataURL(f); });
+
+    async function leer() {
+        const f = el('impArchivo').files[0], mun = el('impMun').value, org = el('impEmpresa').value || null;
+        if (!org) { aviso('impAviso', 'Elige la empresa de aseo dueña de las rutas.'); return; }
+        if (!f) { aviso('impAviso', 'Elige el archivo PDF.'); return; }
+        if (f.type !== 'application/pdf' || f.size > 6 * 1024 * 1024) { aviso('impAviso', 'Debe ser un PDF de máximo 6 MB.'); return; }
+        const btn = el('impBtnLeer'); btn.disabled = true;
+        try {
+            aviso('impAviso', '⏳ Leyendo el PDF con IA (puede tardar hasta un minuto)...', null);
+            const b64 = await aBase64(f);
+            const ruta = `${org}/${Date.now()}-${f.name.replace(/[^\w.-]+/g, '_')}`;
+            const sub = await db.storage.from('rutas-pdf').upload(ruta, f, { contentType: 'application/pdf' });
+            const { data, error } = await db.functions.invoke('importar-rutas-pdf', { body: { pdf_base64: b64, municipio: mun } });
+            let msg = data && data.error;
+            if (error) { try { msg = (await error.context.json()).error; } catch (e) { msg = msg || error.message; } }
+            if (msg || !data || !data.rutas) throw new Error(msg || 'Sin respuesta');
+            aviso('impAviso', '⏳ Cruzando los sectores con los barrios del mapa...', null);
+            const rutas = await emparejar(data.rutas, mun);
+            const servicios = new Set(rutas.map(r => r.servicio));
+            const { data: fila, error: e2 } = await db.from('importaciones_rutas').insert([{ organizacion_id: org, municipio: mun, archivo_nombre: f.name, archivo_path: sub.error ? null : ruta,
+                servicio: servicios.size > 1 ? 'mixto' : [...servicios][0], datos: { empresa_pdf: data.empresa, rutas } }]).select().single();
+            if (e2) throw e2;
+            imp = { id: fila.id, municipio: mun, organizacion_id: org, archivo: f.name, rutas };
+            aviso('impAviso', `✅ Encontramos ${rutas.length} ruta(s). Revisa el resumen y acepta para cargarlas.`, true);
+            pintarResumen(); pintarHistorial();
+        } catch (e) { aviso('impAviso', 'No se pudo importar: ' + e.message); }
+        finally { btn.disabled = false; }
+    }
+
+    async function abrir(id) {
+        const { data } = await db.from('importaciones_rutas').select('*').eq('id', id).single();
+        if (!data) return;
+        imp = { id: data.id, municipio: data.municipio, organizacion_id: data.organizacion_id, archivo: data.archivo_nombre, rutas: data.datos.rutas || [] };
+        pintarResumen();
+        el('impResultado').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    async function emparejar(rutas, mun) {
+        const { data: bs } = await db.from('barrios_geo').select('barrio,centro_lat,centro_lng,comuna').eq('municipio', mun).not('oculto', 'is', true);
+        const idx = new Map((bs || []).map(b => [clave(b.barrio), b]));
+        const buscar = n => {
+            const k = clave(n); if (!k) return null;
+            if (idx.has(k)) return idx.get(k);
+            for (const [kk, b] of idx) if (kk.length > 4 && k.length > 4 && (kk === k + 's' || k === kk + 's' || kk.startsWith(k) || k.startsWith(kk))) return b;
+            return null;
+        };
+        const geocache = {};
+        for (const [i, r] of rutas.entries()) {
+            r.incluir = true; r.color = COLORES[i % COLORES.length];
+            r.items = [];
+            for (const s of r.sectores) {
+                const b = buscar(s);
+                if (b) r.items.push({ nombre: s, estado: 'mapa', barrio: b.barrio, lat: b.centro_lat, lng: b.centro_lng, comuna: b.comuna });
+                else r.items.push({ nombre: s, estado: 'pendiente' });
+            }
+        }
+        // Lo que no está en el mapa se busca en OpenStreetMap (1 consulta por segundo, como pide su política de uso)
+        const pendientes = [...new Set(rutas.flatMap(r => r.items.filter(x => x.estado === 'pendiente').map(x => x.nombre)))].slice(0, 60);
+        const lats = (bs || []).map(b => b.centro_lat), lngs = (bs || []).map(b => b.centro_lng);
+        const caja = lats.length ? [Math.min(...lngs) - 0.02, Math.max(...lats) + 0.02, Math.max(...lngs) + 0.02, Math.min(...lats) - 0.02].join(',') : '';
+        for (const [n, nombre] of pendientes.entries()) {
+            aviso('impAviso', `⏳ Ubicando en el mapa los sectores que faltan (${n + 1}/${pendientes.length}): ${nombre}`, null);
+            try {
+                const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=co${caja ? '&bounded=1&viewbox=' + caja : ''}&q=${encodeURIComponent(nombre + ', ' + mun)}`;
+                const j = await (await fetch(u)).json();
+                const ok = (j || []).find(x => (x.category === 'place' && /neighbourhood|suburb|quarter|hamlet|locality/.test(x.type)) || (x.category === 'landuse' && x.type === 'residential'));
+                if (ok && clave(ok.name).slice(0, 5) === clave(nombre).slice(0, 5)) geocache[nombre] = { lat: +ok.lat, lng: +ok.lon, osm: ok.name };
+            } catch (e) {}
+            await new Promise(r => setTimeout(r, 1100));
+        }
+        rutas.forEach(r => r.items.forEach(x => { if (x.estado === 'pendiente') { const g = geocache[x.nombre]; if (g) Object.assign(x, { estado: 'aproximado', barrio: x.nombre, lat: g.lat, lng: g.lng, ref: g.osm }); else x.estado = 'sin_ubicar'; } }));
+        return rutas;
+    }
+
+    async function guardarBorrador() { if (imp) await db.from('importaciones_rutas').update({ datos: { rutas: imp.rutas } }).eq('id', imp.id); }
+
+    function pintarResumen() {
+        const c = el('impResultado'); if (!c || !imp) return;
+        const inc = imp.rutas.filter(r => r.incluir);
+        const items = inc.flatMap(r => r.items), unicos = new Set(items.map(x => clave(x.nombre)));
+        const n = e => items.filter(x => x.estado === e).length;
+        c.innerHTML = `<div class="re-kpis">
+              <div><b>${inc.length}</b><span>rutas a cargar</span></div><div><b>${unicos.size}</b><span>barrios / sectores</span></div>
+              <div class="ok"><b>${n('mapa')}</b><span>en el mapa</span></div><div class="med"><b>${n('aproximado')}</b><span>ubicación aproximada</span></div>
+              <div class="mal"><b>${n('sin_ubicar')}</b><span>sin ubicar</span></div><div><b>${inc.reduce((a, r) => a + r.tramos.length, 0)}</b><span>tramos de vía</span></div></div>
+            <div class="re-layout"><div><div id="impMapa" class="re-mapa"></div><p class="rt-leyenda">Cada color es una ruta · ● en el mapa · ◌ ubicación aproximada · las líneas punteadas son las comunas. ${ubicando ? `<b style="color:#b91c1c;">Toca el mapa para ubicar «${esc(ubicando.item.nombre)}»</b>` : ''}</p></div>
+            <div class="re-rutas">${imp.rutas.map((r, i) => `<details class="re-ruta" ${i < 2 ? 'open' : ''}><summary>
+                <input type="checkbox" ${r.incluir ? 'checked' : ''} onclick="event.stopPropagation(); reImpIncluir(${i}, this.checked)">
+                <span class="rt-barrita" style="background:${r.color}"></span>
+                <b>${esc(r.macroruta)}</b> <span class="re-chip ${r.servicio === 'barrido' ? 're-barrido' : 're-reco'}">${r.servicio === 'barrido' ? '🧹 Barrido' : '🚛 Recolección'}</span>
+                <small>${esc(abrevDias(r.dias))} · ${esc(r.hora_inicio || '--:--')}–${esc(r.hora_fin || '--:--')} · ${r.turno === 'nocturno' ? '🌙' : '☀️'}</small></summary>
+                <ul>${r.items.map((x, j) => `<li class="re-${x.estado}">${x.estado === 'mapa' ? '✅' : x.estado === 'aproximado' ? '🟡' : '❓'} ${esc(x.nombre)}${x.barrio && clave(x.barrio) !== clave(x.nombre) ? ` <small>→ ${esc(x.barrio)}</small>` : ''}
+                  ${x.estado !== 'mapa' ? `<button type="button" class="rt-btn" onclick="reImpUbicar(${i},${j})">📍 ${x.estado === 'sin_ubicar' ? 'Ubicar' : 'Corregir'}</button>` : ''}</li>`).join('')}
+                  ${r.tramos.map(t => `<li class="re-tramo">🛣️ ${esc(t)}</li>`).join('')}</ul>
+                ${r.notas ? `<p class="rt-ayuda">${esc(r.notas)}</p>` : ''}</details>`).join('')}</div></div>
+            <p class="rt-ayuda">Los sectores ❓ sin ubicar se guardan como texto dentro de la ruta. Si los ubicas en el mapa (📍), se agregan como barrios nuevos al aceptar.</p>
+            <div class="rt-botones"><button type="button" class="btn-publicar-banner" style="margin:0;" id="impBtnAceptar" onclick="reImpAceptar()">✅ Aceptar y cargar ${inc.length} ruta(s)</button>
+            <button type="button" class="btn-reset-filters" style="margin:0;" onclick="reImpDescartar()">✖ Descartar</button></div>`;
+        if (mapaImp) { mapaImp.remove(); mapaImp = null; }
+        mapaImp = mapaNuevo('impMapa');
+        dibujarComunas(mapaImp, imp.municipio);
+        capaImp = L.featureGroup().addTo(mapaImp);
+        inc.forEach(r => r.items.filter(x => x.lat != null).forEach(x => {
+            L.circleMarker([x.lat, x.lng], { radius: x.estado === 'mapa' ? 7 : 6, color: r.color, weight: 2, fillColor: r.color, fillOpacity: x.estado === 'mapa' ? 0.75 : 0.15, dashArray: x.estado === 'mapa' ? null : '3 3' })
+                .bindTooltip(`${x.nombre} · ${r.macroruta}`).addTo(capaImp);
+        }));
+        try { mapaImp.fitBounds(capaImp.getBounds(), { padding: [20, 20] }); } catch (e) {}
+        mapaImp.on('click', e => {
+            if (!ubicando) return;
+            Object.assign(ubicando.item, { estado: 'manual', barrio: ubicando.item.nombre, lat: e.latlng.lat, lng: e.latlng.lng });
+            // El mismo sector en otras rutas queda ubicado también
+            imp.rutas.forEach(r => r.items.forEach(x => { if (clave(x.nombre) === clave(ubicando.item.nombre) && x.lat == null) Object.assign(x, { estado: 'manual', barrio: x.nombre, lat: e.latlng.lat, lng: e.latlng.lng }); }));
+            ubicando = null; guardarBorrador(); pintarResumen();
+        });
+    }
+
+    async function aceptar() {
+        const inc = imp.rutas.filter(r => r.incluir);
+        if (!inc.length) { alert('Marca al menos una ruta.'); return; }
+        if (!confirm(`¿Cargar ${inc.length} ruta(s) de ${nombreEmpresa(imp.organizacion_id)} en ${imp.municipio}? Quedarán como Programadas.`)) return;
+        const btn = el('impBtnAceptar'); btn.disabled = true; btn.textContent = 'Cargando...';
+        try {
+            // Barrios nuevos (ubicados a mano o aproximados) se agregan al mapa del municipio
+            const nuevos = new Map();
+            inc.forEach(r => r.items.filter(x => ['manual', 'aproximado'].includes(x.estado)).forEach(x => nuevos.set(clave(x.nombre), x)));
+            if (nuevos.size) {
+                const filas = [...nuevos.values()].map(x => ({ municipio: imp.municipio, barrio: x.nombre, centro_lat: x.lat, centro_lng: x.lng, fuente: x.estado === 'manual' ? 'Ubicado al importar PDF' : 'OpenStreetMap (búsqueda)', tipo: 'barrio', oculto: false,
+                    geojson: { type: 'Feature', properties: { name: x.nombre }, geometry: { type: 'Point', coordinates: [x.lng, x.lat] } } }));
+                const { error } = await db.from('barrios_geo').upsert(filas, { onConflict: 'municipio,barrio', ignoreDuplicates: true });
+                if (error) throw error;
+            }
+            let creadas = 0;
+            for (const r of inc) {
+                const ubicados = r.items.filter(x => x.lat != null);
+                const vistos = new Set();
+                const barrios = ubicados.filter(x => { const k = clave(x.barrio); if (vistos.has(k)) return false; vistos.add(k); return true; })
+                    .map(x => ({ barrio: x.barrio, municipio: imp.municipio, lat: x.lat, lng: x.lng, comuna: x.comuna || null }));
+                const tramos = [...r.tramos, ...r.items.filter(x => x.lat == null).map(x => 'Sector sin ubicar: ' + x.nombre)];
+                const fila = {
+                    nombre: `${r.macroruta} · ${abrevDias(r.dias)}${r.turno === 'nocturno' ? ' (noche)' : ''}`.slice(0, 100), municipio: imp.municipio, color: r.color,
+                    barrios, geometria: null, dias: r.dias.join(', '), hora: r.hora_inicio || null, hora_fin: r.hora_fin || null, servicio: r.servicio, macroruta: r.macroruta, tramos,
+                    tipo_servicio: r.servicio === 'barrido' ? 'Barrido y limpieza de vías' : 'Recolección de residuos ordinarios', organizacion_id: imp.organizacion_id, importacion_id: imp.id,
+                    activo: true, estado_hoy: 'programada', fecha_estado: hoy(), creado_por: ctx.email()
+                };
+                const { data, error } = await db.from('rutas_planes').insert([fila]).select('id').single();
+                if (error) throw error;
+                await db.rpc('rutas_sincronizar_plan', { p_plan: data.id });
+                creadas++;
+            }
+            await db.from('importaciones_rutas').update({ estado: 'aceptada', aceptado_por: ctx.email(), aceptado_at: new Date().toISOString(), rutas_creadas: creadas, datos: { rutas: imp.rutas } }).eq('id', imp.id);
+            el('impResultado').innerHTML = `<div class="re-exito">✅ Se cargaron ${creadas} ruta(s). Ya aparecen en <b>Rutas de recolección</b>${inc.some(r => r.servicio === 'barrido') ? ' y las de barrido se pueden asignar a una cuadrilla en <b>Barrido y cuadrillas</b>' : ''}.</div>`;
+            imp = null; pintarHistorial(); ctx.refrescarRutas();
+        } catch (e) { alert('No se pudo cargar: ' + e.message); btn.disabled = false; btn.textContent = 'Reintentar'; }
+    }
+
+    async function descartar() {
+        if (!imp || !confirm('¿Descartar esta importación? No se cargará ninguna ruta.')) return;
+        await db.from('importaciones_rutas').update({ estado: 'descartada' }).eq('id', imp.id);
+        imp = null; el('impResultado').innerHTML = ''; aviso('impAviso', 'Importación descartada.', null); pintarHistorial();
+    }
+
+    /* ================= 2) BARRIDO ================= */
+    let tabBarrido = 'vivo', cuadrillas = [], operarios = [], planesBarrido = [], mapaVivo = null, capaVivo = null, capaRastro = null, canal = null, relojVivo = null;
+
+    async function cargarBarrido() {
+        const [c, o, p] = await Promise.all([
+            db.from('barrido_cuadrillas').select('*').order('nombre'),
+            db.from('barrido_operarios').select('*').order('nombre'),
+            db.from('rutas_planes').select('id,nombre,municipio,dias,hora,hora_fin,barrios,organizacion_id,servicio').eq('servicio', 'barrido').order('nombre')
+        ]);
+        const err = [c, o, p].find(r => r.error);
+        if (err) return err.error.message;
+        cuadrillas = c.data || []; operarios = o.data || []; planesBarrido = p.data || [];
+        return null;
+    }
+
+    async function pintarBarrido(tab) {
+        const c = el('rtBarrido'); if (!c) return;
+        if (tab) tabBarrido = tab;
+        await cargarEmpresas();
+        const err = await cargarBarrido();
+        const tabs = { vivo: '📡 En vivo', operarios: '👷 Operarios', cuadrillas: '👥 Cuadrillas', horas: '⏱️ Horas', metas: '🎯 Metas y KPIs' };
+        c.innerHTML = `<div class="card-admin-banner">
+            <h3>🧹 Barrido y limpieza</h3>
+            <p class="rt-ayuda">Los operarios entran a <b>CicloGo</b> con su código y marcan <b>Iniciar jornada</b>, <b>Descanso</b> o <b>Terminar</b>. Mientras trabajan, su ubicación se ve aquí en vivo y se suman horas, kilómetros y barrios cubiertos.</p>
+            <div class="re-tabs">${Object.entries(tabs).map(([k, t]) => `<button type="button" class="${k === tabBarrido ? 'activo' : ''}" onclick="reBarrido('${k}')">${t}</button>`).join('')}</div>
+            ${err ? `<p style="color:#b91c1c;">${esc(err)}</p>` : '<div id="reBarridoCont"></div>'}</div>`;
+        if (err) return;
+        if (relojVivo) { clearInterval(relojVivo); relojVivo = null; }
+        ({ vivo: pintarVivo, operarios: pintarOperarios, cuadrillas: pintarCuadrillas, horas: pintarHoras, metas: pintarMetas })[tabBarrido]();
+    }
+    const nombreCuadrilla = id => (cuadrillas.find(c => c.id === id) || {}).nombre || 'Sin cuadrilla';
+    const chipOp = e => { const x = ESTADOS_OP[e] || ESTADOS_OP.desconectado; return `<span class="re-chip" style="border-color:${x[2]};color:${x[2]}">${x[0]} ${x[1]}</span>`; };
+
+    // ---- Cuadrillas
+    function pintarCuadrillas() {
+        const c = el('reBarridoCont');
+        c.innerHTML = `<form class="form-banner-grid" onsubmit="event.preventDefault(); reCuadrillaGuardar()">
+              <div class="form-banner-group"><label>Nombre de la cuadrilla</label><input id="cuNombre" required maxlength="80" placeholder="Ej: Cuadrilla F-100"></div>
+              <div class="form-banner-group"><label>Empresa</label>${selectorEmpresa('cuEmpresa')}</div>
+              <div class="form-banner-group"><label>Municipio</label><select id="cuMun">${MUNICIPIOS.map(m => `<option ${m === 'Floridablanca' ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+              <div class="form-banner-group"><label>Turno</label><select id="cuTurno"><option value="diurno">☀️ Diurno</option><option value="nocturno">🌙 Nocturno</option><option value="mixto">Mixto</option></select></div>
+              <div class="form-banner-group"><label>Supervisor</label><input id="cuSupervisor" maxlength="120"></div>
+              <div class="form-banner-group"><label>Ruta de barrido asignada</label><select id="cuPlan"><option value="">— Sin ruta —</option>${planesBarrido.map(p => `<option value="${p.id}">${esc(p.nombre)} (${esc(p.municipio)})</option>`).join('')}</select></div>
+              <div class="form-banner-group" style="align-self:end;"><button class="btn-publicar-banner" type="submit">➕ Crear cuadrilla</button></div></form>
+            <p id="cuAviso" class="rt-info"></p>
+            ${planesBarrido.length ? '' : '<p class="rt-ayuda">💡 Aún no hay rutas de barrido: impórtalas desde <b>Importar rutas (PDF)</b> con el PDF de barrido de la empresa.</p>'}
+            <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Cuadrilla</th><th>Empresa</th><th>Ruta asignada</th><th>Operarios</th><th>Activa</th><th></th></tr></thead><tbody>
+            ${cuadrillas.map(q => `<tr><td><strong>${esc(q.nombre)}</strong><br><small>${esc(q.municipio)} · ${q.turno === 'nocturno' ? '🌙 Nocturno' : q.turno === 'mixto' ? 'Mixto' : '☀️ Diurno'}${q.supervisor ? ' · Sup.: ' + esc(q.supervisor) : ''}</small></td>
+              <td>${esc(nombreEmpresa(q.organizacion_id))}</td>
+              <td><select onchange="reCuadrillaCampo(${q.id}, 'plan_id', this.value || null)"><option value="">— Sin ruta —</option>${planesBarrido.map(p => `<option value="${p.id}" ${p.id === q.plan_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></td>
+              <td>${operarios.filter(o => o.cuadrilla_id === q.id).length}</td>
+              <td><input type="checkbox" ${q.activo ? 'checked' : ''} onchange="reCuadrillaCampo(${q.id}, 'activo', this.checked)"></td>
+              <td><button type="button" class="rt-btn rt-mal" onclick="reCuadrillaBorrar(${q.id})">🗑️</button></td></tr>`).join('') || '<tr><td colspan="6" class="rt-vacio">Crea la primera cuadrilla.</td></tr>'}</tbody></table></div>`;
+    }
+    async function guardarCuadrilla() {
+        const org = el('cuEmpresa').value || null;
+        if (!org) { aviso('cuAviso', 'Elige la empresa.'); return; }
+        const { error } = await db.from('barrido_cuadrillas').insert([{ nombre: el('cuNombre').value.trim(), organizacion_id: org, municipio: el('cuMun').value, turno: el('cuTurno').value,
+            supervisor: el('cuSupervisor').value.trim() || null, plan_id: el('cuPlan').value ? Number(el('cuPlan').value) : null }]);
+        if (error) { aviso('cuAviso', error.message); return; }
+        pintarBarrido('cuadrillas');
+    }
+    async function campoCuadrilla(id, campo, valor) {
+        const { error } = await db.from('barrido_cuadrillas').update({ [campo]: campo === 'plan_id' && valor ? Number(valor) : valor }).eq('id', id);
+        if (error) alert(error.message);
+    }
+    async function borrarCuadrilla(id) {
+        if (!confirm('¿Borrar la cuadrilla? Sus operarios quedan sin cuadrilla.')) return;
+        const { error } = await db.from('barrido_cuadrillas').delete().eq('id', id);
+        if (error) alert(error.message); else pintarBarrido('cuadrillas');
+    }
+
+    // ---- Operarios
+    const nuevoCodigo = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', n = new Uint32Array(8); crypto.getRandomValues(n); return [...n].map(x => a[x % a.length]).join(''); };
+    function pintarOperarios() {
+        const c = el('reBarridoCont');
+        c.innerHTML = `<form class="form-banner-grid" onsubmit="event.preventDefault(); reOperarioGuardar()">
+              <div class="form-banner-group"><label>Nombre completo</label><input id="opNombre" required maxlength="120"></div>
+              <div class="form-banner-group"><label>Documento</label><input id="opDoc" maxlength="20" inputmode="numeric"></div>
+              <div class="form-banner-group"><label>Celular</label><input id="opTel" maxlength="20" inputmode="tel"></div>
+              <div class="form-banner-group"><label>Cargo</label><select id="opCargo"><option value="operario">Operario de barrido</option><option value="supervisor">Supervisor</option><option value="conductor">Conductor</option><option value="otro">Otro</option></select></div>
+              <div class="form-banner-group"><label>Cuadrilla</label><select id="opCuadrilla"><option value="">— Sin cuadrilla —</option>${cuadrillas.filter(q => q.activo).map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select></div>
+              <div class="form-banner-group" style="align-self:end;"><button class="btn-publicar-banner" type="submit">➕ Agregar operario</button></div></form>
+            <p id="opAviso" class="rt-info"></p>
+            <div class="rt-botones"><input type="search" id="opBuscar" placeholder="🔎 Buscar por nombre o documento" oninput="reOperariosFiltrar()" style="flex:1; padding:8px;">
+              <button type="button" class="btn-chat-admin" onclick="reOperariosCSV()">⬇️ Exportar CSV</button></div>
+            <div id="opTabla"></div>`;
+        filtrarOperarios();
+    }
+    function filtrarOperarios() {
+        const q = String((el('opBuscar') || {}).value || '').toLowerCase();
+        const lista = operarios.filter(o => !q || o.nombre.toLowerCase().includes(q) || String(o.documento || '').includes(q));
+        el('opTabla').innerHTML = `<div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Operario</th><th>Cuadrilla</th><th>Código CicloGo</th><th>Estado</th><th>Activo</th><th></th></tr></thead><tbody>
+          ${lista.map(o => `<tr><td><strong>${esc(o.nombre)}</strong><br><small>${esc(o.cargo)}${o.documento ? ' · CC ' + esc(o.documento) : ''}${o.telefono ? ' · ' + esc(o.telefono) : ''}</small></td>
+            <td><select onchange="reOperarioCampo(${o.id}, 'cuadrilla_id', this.value ? Number(this.value) : null)"><option value="">— Sin cuadrilla —</option>${cuadrillas.map(q => `<option value="${q.id}" ${q.id === o.cuadrilla_id ? 'selected' : ''}>${esc(q.nombre)}</option>`).join('')}</select></td>
+            <td><code class="re-codigo">${esc(o.codigo_acceso || '—')}</code> <button type="button" class="rt-btn" title="Copiar" onclick="navigator.clipboard.writeText('${esc(o.codigo_acceso || '')}')">📋</button><button type="button" class="rt-btn" title="Generar otro código (el anterior deja de servir)" onclick="reOperarioCodigo(${o.id})">🔄</button></td>
+            <td>${chipOp(o.estado)}<br><small>${haceMin(o.ultima_senal)}</small></td>
+            <td><input type="checkbox" ${o.activo ? 'checked' : ''} onchange="reOperarioCampo(${o.id}, 'activo', this.checked)"></td>
+            <td><button type="button" class="rt-btn rt-mal" onclick="reOperarioBorrar(${o.id})">🗑️</button></td></tr>`).join('') || '<tr><td colspan="6" class="rt-vacio">Agrega los operarios que tienes en campo.</td></tr>'}</tbody></table></div>
+          <p class="rt-ayuda">Entrégale a cada operario su <b>código</b>: en CicloGo elige <b>Soy operario de barrido</b> y lo escribe. Si lo pierde o se retira, usa 🔄 o desactívalo.</p>`;
+    }
+    async function guardarOperario() {
+        const cu = el('opCuadrilla').value ? Number(el('opCuadrilla').value) : null;
+        const cuad = cuadrillas.find(q => q.id === cu);
+        const org = cuad ? cuad.organizacion_id : (miEmpresa() || {}).id || null;
+        if (!org) { aviso('opAviso', 'Elige la cuadrilla (así queda asociado a su empresa).'); return; }
+        const { error } = await db.from('barrido_operarios').insert([{ nombre: el('opNombre').value.trim(), documento: el('opDoc').value.trim() || null, telefono: el('opTel').value.trim() || null,
+            cargo: el('opCargo').value, cuadrilla_id: cu, organizacion_id: org, codigo_acceso: nuevoCodigo() }]);
+        if (error) { aviso('opAviso', error.message); return; }
+        pintarBarrido('operarios');
+    }
+    async function campoOperario(id, campo, valor) {
+        const { error } = await db.from('barrido_operarios').update({ [campo]: valor }).eq('id', id);
+        if (error) alert(error.message); else { const o = operarios.find(x => x.id === id); if (o) o[campo] = valor; }
+    }
+    async function codigoOperario(id) {
+        if (!confirm('¿Generar un código nuevo? El anterior deja de funcionar.')) return;
+        await campoOperario(id, 'codigo_acceso', nuevoCodigo()); filtrarOperarios();
+    }
+    async function borrarOperario(id) {
+        if (!confirm('¿Borrar el operario y su historial de jornadas? Si solo se retiró, mejor desactívalo.')) return;
+        const { error } = await db.from('barrido_operarios').delete().eq('id', id);
+        if (error) alert(error.message); else pintarBarrido('operarios');
+    }
+    function csv(nombre, filas) {
+        const t = filas.map(f => f.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' })); a.download = nombre; a.click();
+    }
+    const csvOperarios = () => csv('operarios_barrido.csv', [['Nombre', 'Documento', 'Celular', 'Cargo', 'Cuadrilla', 'Código', 'Activo'],
+        ...operarios.map(o => [o.nombre, o.documento, o.telefono, o.cargo, nombreCuadrilla(o.cuadrilla_id), o.codigo_acceso, o.activo ? 'Sí' : 'No'])]);
+
+    // ---- En vivo
+    async function pintarVivo() {
+        const c = el('reBarridoCont');
+        c.innerHTML = `<div class="re-kpis" id="vivoKpis"></div>
+            <div class="re-layout"><div><div id="vivoMapa" class="re-mapa"></div><p class="rt-leyenda">🟢 en línea · 🟡 descanso · ⚪ desconectado (sin señal por más de 10 min). Toca un operario para ver su recorrido de hoy.</p></div>
+            <div><select id="vivoCuadrilla" onchange="reVivoPintar()" style="width:100%; padding:8px; margin-bottom:8px;"><option value="">Todas las cuadrillas</option>${cuadrillas.map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select><div id="vivoLista" class="re-lista"></div></div></div>`;
+        if (mapaVivo) { mapaVivo.remove(); mapaVivo = null; }
+        mapaVivo = mapaNuevo('vivoMapa');
+        dibujarComunas(mapaVivo, 'Floridablanca');
+        capaVivo = L.featureGroup().addTo(mapaVivo); capaRastro = L.featureGroup().addTo(mapaVivo);
+        // Rutas de barrido asignadas, de fondo
+        planesBarrido.forEach(p => (p.barrios || []).forEach(b => L.circleMarker([b.lat, b.lng], { radius: 4, color: '#94a3b8', weight: 1, fillOpacity: 0.3 }).bindTooltip(`${b.barrio} · ${p.nombre}`).addTo(mapaVivo)));
+        await refrescarVivo(true);
+        relojVivo = setInterval(() => { if (!document.hidden && el('vivoMapa')) refrescarVivo(false); else if (!el('vivoMapa')) clearInterval(relojVivo); }, 30000);
+        if (!canal) canal = db.channel('barrido-vivo').on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'barrido_operarios' }, pl => {
+            const i = operarios.findIndex(o => o.id === pl.new.id); if (i >= 0) { operarios[i] = { ...operarios[i], ...pl.new }; if (el('vivoMapa')) pintarVivoDatos(false); }
+        }).subscribe();
+    }
+    async function refrescarVivo(ajustar) {
+        await db.rpc('barrido_marcar_desconectados');
+        const { data } = await db.from('barrido_operarios').select('*').eq('activo', true);
+        operarios = data || operarios;
+        pintarVivoDatos(ajustar);
+    }
+    function pintarVivoDatos(ajustar) {
+        const cu = (el('vivoCuadrilla') || {}).value;
+        const lista = operarios.filter(o => o.activo && (!cu || String(o.cuadrilla_id) === cu));
+        const n = e => lista.filter(o => o.estado === e).length;
+        el('vivoKpis').innerHTML = `<div class="ok"><b>${n('en_linea')}</b><span>🟢 en línea</span></div><div class="med"><b>${n('descanso')}</b><span>🟡 en descanso</span></div><div><b>${n('desconectado')}</b><span>⚪ desconectados</span></div><div><b>${lista.length}</b><span>operarios activos</span></div>`;
+        capaVivo.clearLayers();
+        lista.filter(o => o.ultima_lat != null).forEach(o => {
+            const x = ESTADOS_OP[o.estado] || ESTADOS_OP.desconectado;
+            L.circleMarker([o.ultima_lat, o.ultima_lng], { radius: 9, color: '#fff', weight: 2, fillColor: x[2], fillOpacity: 0.95 })
+                .bindTooltip(`${o.nombre} · ${x[1]} · ${haceMin(o.ultima_senal)}`).on('click', () => rastro(o.id)).addTo(capaVivo);
+        });
+        if (ajustar) try { mapaVivo.fitBounds(capaVivo.getBounds(), { padding: [30, 30], maxZoom: 15 }); } catch (e) {}
+        const orden = { en_linea: 0, descanso: 1, desconectado: 2 };
+        el('vivoLista').innerHTML = lista.sort((a, b) => orden[a.estado] - orden[b.estado] || a.nombre.localeCompare(b.nombre)).map(o => `<button type="button" class="re-op" onclick="reVivoRastro(${o.id})">
+            <span style="flex:1; text-align:left;"><b>${esc(o.nombre)}</b><br><small>${esc(nombreCuadrilla(o.cuadrilla_id))}</small></span><span>${chipOp(o.estado)}<br><small>${haceMin(o.ultima_senal)}</small></span></button>`).join('') || '<div class="rt-vacio">No hay operarios activos.</div>';
+    }
+    async function rastro(id) {
+        const o = operarios.find(x => x.id === id); if (!o) return;
+        const { data: j } = await db.from('barrido_jornadas').select('id,inicio,fin,minutos_descanso,metros_recorridos,barrios_cubiertos').eq('operario_id', id).eq('fecha', hoy()).order('inicio');
+        capaRastro.clearLayers();
+        const ids = (j || []).map(x => x.id);
+        if (ids.length) {
+            const { data: pts } = await db.from('barrido_ubicaciones').select('lat,lng,created_at').in('jornada_id', ids).order('created_at').limit(3000);
+            if ((pts || []).length > 1) { const l = L.polyline(pts.map(p => [p.lat, p.lng]), { color: '#2563eb', weight: 4, opacity: 0.8 }).addTo(capaRastro); mapaVivo.fitBounds(l.getBounds(), { padding: [30, 30] }); }
+        }
+        const km = (j || []).reduce((a, x) => a + Number(x.metros_recorridos || 0), 0) / 1000;
+        const barrios = [...new Set((j || []).flatMap(x => x.barrios_cubiertos || []))];
+        if (o.ultima_lat != null) L.popup().setLatLng([o.ultima_lat, o.ultima_lng]).setContent(`<b>${esc(o.nombre)}</b><br>${(j || []).length ? `Inició ${fmtHora(j[0].inicio)} · ${km.toFixed(1)} km<br>${barrios.length} barrio(s): ${esc(barrios.join(', '))}` : 'Sin jornada hoy'}`).openOn(mapaVivo);
+    }
+
+    // ---- Horas (jornadas)
+    const horasDe = j => { const fin = j.fin ? new Date(j.fin) : new Date(); const desc = j.minutos_descanso + (j.descanso_desde ? (Date.now() - new Date(j.descanso_desde)) / 60000 : 0); return Math.max(0, (fin - new Date(j.inicio)) / 3600000 - desc / 60); };
+    async function jornadasEntre(d1, d2) {
+        const { data, error } = await db.from('barrido_jornadas').select('*').gte('fecha', d1).lte('fecha', d2).order('inicio').limit(5000);
+        if (error) throw error;
+        return data || [];
+    }
+    function pintarHoras() {
+        const c = el('reBarridoCont');
+        const d = new Date(); const lunes = new Date(d); lunes.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        c.innerHTML = `<div class="rt-botones"><label>Desde <input type="date" id="hrDesde" value="${lunes.toISOString().slice(0, 10)}"></label><label>Hasta <input type="date" id="hrHasta" value="${hoy()}"></label>
+            <select id="hrCuadrilla"><option value="">Todas las cuadrillas</option>${cuadrillas.map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('')}</select>
+            <button type="button" class="btn-chat-admin" onclick="reHorasPintar()">Ver</button><button type="button" class="btn-chat-admin" onclick="reHorasCSV()">⬇️ CSV</button></div><div id="hrTabla">Cargando...</div>`;
+        pintarHorasTabla();
+    }
+    let ultimasHoras = [];
+    async function pintarHorasTabla() {
+        try {
+            const cu = el('hrCuadrilla').value;
+            const js = (await jornadasEntre(el('hrDesde').value, el('hrHasta').value)).filter(j => !cu || String(j.cuadrilla_id) === cu);
+            const por = new Map();
+            js.forEach(j => { const r = por.get(j.operario_id) || { dias: new Set(), horas: 0, desc: 0, km: 0, barrios: new Set(), jornadas: 0, primera: null }; r.dias.add(j.fecha); r.horas += horasDe(j); r.desc += j.minutos_descanso; r.km += Number(j.metros_recorridos || 0) / 1000; (j.barrios_cubiertos || []).forEach(b => r.barrios.add(b)); r.jornadas++; por.set(j.operario_id, r); });
+            ultimasHoras = [...por.entries()].map(([id, r]) => ({ op: operarios.find(o => o.id === id) || { nombre: 'Operario ' + id }, ...r }));
+            const tot = ultimasHoras.reduce((a, r) => ({ h: a.h + r.horas, km: a.km + r.km }), { h: 0, km: 0 });
+            el('hrTabla').innerHTML = `<div class="re-kpis"><div><b>${ultimasHoras.length}</b><span>operarios con jornada</span></div><div><b>${tot.h.toFixed(1)}</b><span>horas efectivas</span></div><div><b>${tot.km.toFixed(1)}</b><span>km recorridos</span></div><div><b>${js.filter(j => !j.fin).length}</b><span>jornadas abiertas</span></div></div>
+              <div style="overflow-x:auto;"><table class="tabla-admin"><thead><tr><th>Operario</th><th>Cuadrilla</th><th>Días</th><th>Horas efectivas</th><th>Descanso</th><th>Km</th><th>Barrios</th></tr></thead><tbody>
+              ${ultimasHoras.sort((a, b) => b.horas - a.horas).map(r => `<tr><td><b>${esc(r.op.nombre)}</b></td><td>${esc(nombreCuadrilla(r.op.cuadrilla_id))}</td><td>${r.dias.size}</td><td>${r.horas.toFixed(1)} h</td><td>${Math.round(r.desc)} min</td><td>${r.km.toFixed(1)}</td><td title="${esc([...r.barrios].join(', '))}">${r.barrios.size}</td></tr>`).join('') || '<tr><td colspan="7" class="rt-vacio">Sin jornadas en estas fechas.</td></tr>'}</tbody></table></div>`;
+        } catch (e) { el('hrTabla').textContent = 'Error: ' + e.message; }
+    }
+    const csvHoras = () => csv('horas_barrido.csv', [['Operario', 'Documento', 'Cuadrilla', 'Días', 'Horas efectivas', 'Descanso (min)', 'Km', 'Barrios'],
+        ...ultimasHoras.map(r => [r.op.nombre, r.op.documento, nombreCuadrilla(r.op.cuadrilla_id), r.dias.size, r.horas.toFixed(2), Math.round(r.desc), r.km.toFixed(2), [...r.barrios].join(', ')])]);
+
+    // ---- Metas y KPIs
+    function rangoPeriodo(periodo) {
+        const h = new Date(hoy() + 'T12:00:00'), ini = new Date(h);
+        if (periodo === 'semanal') ini.setDate(h.getDate() - ((h.getDay() + 6) % 7));
+        if (periodo === 'mensual') ini.setDate(1);
+        const dias = []; for (let d = new Date(ini); d <= h; d.setDate(d.getDate() + 1)) if (d.getDay() !== 0) dias.push(d.toISOString().slice(0, 10));
+        return { d1: ini.toISOString().slice(0, 10), d2: hoy(), habiles: Math.max(1, dias.length) };
+    }
+    function medir(meta, js, rango) {
+        const ops = operarios.filter(o => o.activo && (meta.alcance === 'empresa' ? o.organizacion_id === meta.organizacion_id : meta.alcance === 'cuadrilla' ? o.cuadrilla_id === meta.cuadrilla_id : o.id === meta.operario_id));
+        const ids = new Set(ops.map(o => o.id));
+        const mis = js.filter(j => ids.has(j.operario_id));
+        const nOps = Math.max(1, ops.length);
+        switch (meta.indicador) {
+            case 'horas_efectivas': return mis.reduce((a, j) => a + horasDe(j), 0) / (meta.alcance === 'operario' ? 1 : nOps);
+            case 'km_barridos': return mis.reduce((a, j) => a + Number(j.metros_recorridos || 0), 0) / 1000;
+            case 'barrios_cubiertos': return new Set(mis.flatMap(j => j.barrios_cubiertos || [])).size;
+            case 'asistencia': return 100 * new Set(mis.map(j => j.operario_id + '|' + j.fecha)).size / (nOps * rango.habiles);
+            case 'puntualidad': {
+                const conHora = mis.map(j => { const q = cuadrillas.find(c => c.id === j.cuadrilla_id); const p = q && planesBarrido.find(x => x.id === q.plan_id); return p && p.hora ? { j, hora: p.hora } : null; }).filter(Boolean);
+                if (!conHora.length) return null;
+                const ok = conHora.filter(({ j, hora }) => { const t = fmtHora(j.inicio); return t <= hora || (Date.parse('1970-01-01T' + t) - Date.parse('1970-01-01T' + hora)) <= 10 * 60000; }).length;
+                return 100 * ok / conHora.length;
+            }
+            case 'cumplimiento_ruta': {
+                const qs = meta.alcance === 'cuadrilla' ? cuadrillas.filter(c => c.id === meta.cuadrilla_id) : cuadrillas.filter(c => ops.some(o => o.cuadrilla_id === c.id));
+                const pcts = [];
+                qs.forEach(q => { const p = planesBarrido.find(x => x.id === q.plan_id); if (!p || !(p.barrios || []).length) return;
+                    const porDia = new Map(); mis.filter(j => j.cuadrilla_id === q.id).forEach(j => { const s = porDia.get(j.fecha) || new Set(); (j.barrios_cubiertos || []).forEach(b => s.add(b)); porDia.set(j.fecha, s); });
+                    porDia.forEach(s => pcts.push(100 * p.barrios.filter(b => s.has(b.barrio)).length / p.barrios.length)); });
+                return pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+            }
+        }
+        return null;
+    }
+    async function pintarMetas() {
+        const c = el('reBarridoCont');
+        c.innerHTML = `<form class="form-banner-grid" onsubmit="event.preventDefault(); reMetaGuardar()">
+              <div class="form-banner-group"><label>Nombre de la meta</label><input id="mtNombre" required maxlength="80" placeholder="Ej: 7 horas efectivas por operario"></div>
+              <div class="form-banner-group"><label>Indicador</label><select id="mtInd">${Object.entries(INDICADORES).map(([k, v]) => `<option value="${k}">${v[0]} (${v[1]})</option>`).join('')}</select></div>
+              <div class="form-banner-group"><label>Aplica a</label><select id="mtAlcance" onchange="reMetaAlcance()"><option value="cuadrilla">Una cuadrilla</option><option value="operario">Un operario</option><option value="empresa">Toda la empresa</option></select></div>
+              <div class="form-banner-group" id="mtObjetivoG"><label>¿Cuál?</label><select id="mtObjetivo"></select></div>
+              <div class="form-banner-group" id="mtEmpresaG" style="display:none;"><label>Empresa</label>${selectorEmpresa('mtEmpresa')}</div>
+              <div class="form-banner-group"><label>Valor meta</label><input id="mtValor" type="number" min="0.1" step="0.1" required></div>
+              <div class="form-banner-group"><label>Periodo</label><select id="mtPeriodo"><option value="diario">Diario (hoy)</option><option value="semanal">Semanal</option><option value="mensual">Mensual</option></select></div>
+              <div class="form-banner-group" style="align-self:end;"><button class="btn-publicar-banner" type="submit">🎯 Crear meta</button></div></form>
+            <p id="mtAviso" class="rt-info"></p>
+            <p class="rt-ayuda">Las metas se miden solas con lo que reporta CicloGo. Horas y km: promedio por operario (o total del operario). Asistencia: días con jornada ÷ días hábiles. Puntualidad: jornadas iniciadas hasta 10 min después de la hora de la ruta. Cumplimiento de ruta: % de barrios de la ruta asignada que la cuadrilla cubrió cada día.</p>
+            <div id="mtTablero">Calculando...</div>`;
+        alcanceMeta();
+        const { data: metas } = await db.from('barrido_metas').select('*').eq('activo', true).order('created_at');
+        const cache = {};
+        const tarjetas = [];
+        for (const m of metas || []) {
+            const r = rangoPeriodo(m.periodo);
+            if (!cache[m.periodo]) cache[m.periodo] = await jornadasEntre(r.d1, r.d2);
+            const valor = medir(m, cache[m.periodo], r);
+            const pct = valor == null ? null : Math.min(100, 100 * valor / Number(m.valor_meta));
+            const color = pct == null ? '#94a3b8' : pct >= 90 ? '#16a34a' : pct >= 70 ? '#d97706' : '#dc2626';
+            const quien = m.alcance === 'empresa' ? nombreEmpresa(m.organizacion_id) : m.alcance === 'cuadrilla' ? nombreCuadrilla(m.cuadrilla_id) : ((operarios.find(o => o.id === m.operario_id) || {}).nombre || 'Operario');
+            const u = INDICADORES[m.indicador][1];
+            tarjetas.push({ pct, html: `<div class="re-meta"><div class="re-meta-top"><b>${esc(m.nombre)}</b><button type="button" class="rt-btn rt-mal" onclick="reMetaBorrar(${m.id})">🗑️</button></div>
+                <small>${esc(INDICADORES[m.indicador][0])} · ${esc(quien)} · ${m.periodo}</small>
+                <div class="re-barra"><span style="width:${pct || 0}%; background:${color};"></span></div>
+                <div class="re-meta-num"><b style="color:${color};">${pct == null ? 'Sin datos' : Math.round(pct) + '%'}</b><span>${valor == null ? '—' : valor.toFixed(u === '%' ? 0 : 1)} / ${m.valor_meta} ${u}</span></div></div>` });
+        }
+        const prom = tarjetas.filter(t => t.pct != null);
+        el('mtTablero').innerHTML = tarjetas.length ? `<div class="re-kpis"><div><b>${tarjetas.length}</b><span>metas activas</span></div><div class="ok"><b>${prom.filter(t => t.pct >= 90).length}</b><span>cumplidas (≥90%)</span></div><div class="med"><b>${prom.filter(t => t.pct >= 70 && t.pct < 90).length}</b><span>en riesgo</span></div><div class="mal"><b>${prom.filter(t => t.pct < 70).length}</b><span>bajo la meta</span></div><div><b>${prom.length ? Math.round(prom.reduce((a, t) => a + t.pct, 0) / prom.length) + '%' : '—'}</b><span>cumplimiento general</span></div></div>
+            <div class="re-metas">${tarjetas.map(t => t.html).join('')}</div>` : '<div class="rt-vacio">Crea la primera meta para medir el cumplimiento de tus cuadrillas.</div>';
+    }
+    function alcanceMeta() {
+        const a = el('mtAlcance').value;
+        el('mtObjetivoG').style.display = a === 'empresa' ? 'none' : '';
+        el('mtEmpresaG').style.display = a === 'empresa' && !miEmpresa() ? '' : 'none';
+        el('mtObjetivo').innerHTML = a === 'cuadrilla' ? cuadrillas.map(q => `<option value="${q.id}">${esc(q.nombre)}</option>`).join('') : operarios.map(o => `<option value="${o.id}">${esc(o.nombre)}</option>`).join('');
+    }
+    async function guardarMeta() {
+        const a = el('mtAlcance').value, obj = Number(el('mtObjetivo').value) || null;
+        let org = null;
+        if (a === 'cuadrilla') org = (cuadrillas.find(q => q.id === obj) || {}).organizacion_id;
+        else if (a === 'operario') org = (operarios.find(o => o.id === obj) || {}).organizacion_id;
+        else org = el('mtEmpresa').value || null;
+        if (a !== 'empresa' && !obj) { aviso('mtAviso', 'Primero crea la cuadrilla u operario.'); return; }
+        if (!org) { aviso('mtAviso', 'Elige la empresa.'); return; }
+        const { error } = await db.from('barrido_metas').insert([{ nombre: el('mtNombre').value.trim(), indicador: el('mtInd').value, alcance: a, organizacion_id: org,
+            cuadrilla_id: a === 'cuadrilla' ? obj : null, operario_id: a === 'operario' ? obj : null, valor_meta: Number(el('mtValor').value), periodo: el('mtPeriodo').value }]);
+        if (error) { aviso('mtAviso', error.message); return; }
+        pintarBarrido('metas');
+    }
+    async function borrarMeta(id) {
+        if (!confirm('¿Borrar esta meta?')) return;
+        await db.from('barrido_metas').delete().eq('id', id); pintarBarrido('metas');
+    }
+
+    Object.assign(window, {
+        reImpLeer: leer, reImpAbrir: abrir, reImpAceptar: aceptar, reImpDescartar: descartar,
+        reImpIncluir: (i, v) => { imp.rutas[i].incluir = v; guardarBorrador(); pintarResumen(); },
+        reImpUbicar: (i, j) => { ubicando = { item: imp.rutas[i].items[j] }; pintarResumen(); el('impMapa').scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+        reBarrido: pintarBarrido, reCuadrillaGuardar: guardarCuadrilla, reCuadrillaCampo: campoCuadrilla, reCuadrillaBorrar: borrarCuadrilla,
+        reOperarioGuardar: guardarOperario, reOperarioCampo: campoOperario, reOperarioCodigo: codigoOperario, reOperarioBorrar: borrarOperario,
+        reOperariosFiltrar: filtrarOperarios, reOperariosCSV: csvOperarios, reVivoPintar: () => pintarVivoDatos(false), reVivoRastro: rastro,
+        reHorasPintar: pintarHorasTabla, reHorasCSV: csvHoras, reMetaGuardar: guardarMeta, reMetaBorrar: borrarMeta, reMetaAlcance: alcanceMeta
+    });
+
+    return { pintarImportar, pintarBarrido, cargarEmpresas, selectorEmpresa, nombreEmpresa, empresas: () => empresas, miEmpresa };
+}

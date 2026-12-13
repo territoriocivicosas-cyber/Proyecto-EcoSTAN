@@ -45,9 +45,14 @@
             <select id="caMunicipio" class="ca-input"></select>
 
             <label class="ca-label" for="caBarrio">Barrio, vereda o sector:</label>
-            <input id="caBarrio" class="ca-input" list="caListaBarrios" autocomplete="off"
-                   placeholder="Escribe y elige de la lista">
-            <datalist id="caListaBarrios"></datalist>
+            <div class="ca-buscar">
+                <input id="caBarrio" class="ca-input" autocomplete="off" maxlength="120"
+                       placeholder="Escribe el nombre del barrio" onkeydown="if (event.key === 'Enter') { event.preventDefault(); caBuscarBarrio(); }">
+                <button type="button" class="secondary-btn" onclick="caBuscarBarrio()" aria-label="Buscar en el mapa">🔎</button>
+            </div>
+            <button type="button" class="secondary-btn ca-gps" onclick="caUsarGPS()">📍 Usar mi ubicación actual</button>
+            <div id="caMapa" class="ca-mapa" hidden></div>
+            <p class="ca-ayuda" id="caUbicAyuda">Escribe el nombre, usa tu GPS o toca el mapa para marcar el lugar. Marcar el punto es opcional, pero ayuda a ubicar mejor tu propuesta.</p>
         </div>
 
         <div class="ca-botones">
