@@ -14,6 +14,7 @@ import { crearRutasEmpresa } from './rutas-empresa.js';
 import { crearEquipoOrg } from './equipo-org.js';
 import { crearPGIRS } from './pgirs.js';
 import { crearErrores, crearSeguridad } from './soporte.js';
+import { crearTiendasAdmin } from './tiendas-admin.js';
 import { escaparHtml as escaparHTML, normalizarTexto as normTxt, fechaLocalISO as hoyLocal, alDOMListo } from '../../core/utils.js';
 
 let dependenciaUsuario = datosAdminApp().dependencia;
@@ -1593,6 +1594,7 @@ const MENU_AREAS = [
     { area: 'Administración', items: [
         { v: 'superadmin_panel', sec: 'territorios', ico: '🗺️', t: 'Territorios (municipios)' },
         { v: 'superadmin_panel', sec: 'organizaciones', ico: '🏢', t: 'Organizaciones' },
+        { v: 'superadmin_panel', sec: 'tiendas', ico: '🏪', t: 'MiTienda (tenderos)' },
         { v: 'superadmin_panel', sec: 'accesos', ico: '🔑', t: 'Accesos y módulos' },
         { v: 'superadmin_panel', sec: 'usuarios', ico: '🛡️', t: 'Usuarios del panel' },
         { v: 'superadmin_panel', sec: 'alertas', ico: '🔔', t: 'Alertas y notificaciones' },
@@ -1676,9 +1678,14 @@ function mostrarSeccionRutas(sec) {
     actualizarTituloModulo();
 }
 
+let tiendasAdmin = null;
 function mostrarSeccionSuper(sec) {
     seccionSuper = sec || 'usuarios';
     document.querySelectorAll('#panelSuperadmin > [data-sec]').forEach(c => { c.style.display = (c.dataset.sec === seccionSuper) ? '' : 'none'; });
+    if (seccionSuper === 'tiendas') {
+        if (!tiendasAdmin) tiendasAdmin = crearTiendasAdmin({ db: supabaseClient, esc: escaparHTML });
+        tiendasAdmin.pintar();
+    }
     actualizarTituloModulo();
 }
 
