@@ -304,9 +304,9 @@ async function cargarReportesMapaInicio(forzar) {
     if (!forzar && Date.now() - ultimaCargaMapaInicio < 20000) return;
     ultimaCargaMapaInicio = Date.now();
     try {
-        const tipos = Object.entries(TIPOS_MAPA);
-        // El servidor entrega solo lo necesario para el mapa (sin datos personales; las recogidas en casa, solo las propias)
-        const res = await Promise.all(tipos.map(([tabla]) => supabaseClient.rpc('eco_reportes_mapa', { p_tabla: tabla })));
+        // El servidor entrega los reportes sin datos personales
+        const { data, error } = await supabaseClient.rpc('reportes_generales', { p_antes: null, p_limite: 1000 });
+        if (error) throw error;
 
         if (capaReportesMapa) mapInstance.removeLayer(capaReportesMapa);
         capaReportesMapa = L.markerClusterGroup ? L.markerClusterGroup({
@@ -322,25 +322,24 @@ async function cargarReportesMapaInicio(forzar) {
         }) : L.layerGroup();
 
         let total = 0;
-        res.forEach((r, i) => {
-            const t = tipos[i][1];
-            (r.data || []).forEach(rep => {
-                const lat = parseFloat(rep.latitud), lng = parseFloat(rep.longitud);
-                if (isNaN(lat) || isNaN(lng) || rep.estado === 'cancelada') return;
-                const resuelto = rep.estado === 'resuelto';
-                const icono = L.divIcon({
-                    className: '',
-                    html: `<div class="pin-reporte ${t.clase}${resuelto ? ' pin-resuelto' : ''}"><span>${t.icono}</span></div>`,
-                    iconSize: [38, 38], iconAnchor: [19, 19], popupAnchor: [0, -18]
-                });
-                const titulo = escaparHtml(rep[t.campo] || rep.nombre_reporte || t.etiqueta);
-                const estado = escaparHtml(String(rep.estado || 'pendiente').replace('_', ' '));
-                const fecha = rep.created_at ? new Date(rep.created_at).toLocaleDateString() : '';
-                L.marker([lat, lng], { icon: icono })
-                    .bindPopup(`<strong>${t.icono} ${titulo}</strong><br><small>${t.etiqueta}<br>Estado: ${estado}<br>${fecha}</small>`)
-                    .addTo(capaReportesMapa);
-                total++;
+        (data || []).forEach(rep => {
+            const t = TIPOS_MAPA[rep.origen_tabla];
+            if (!t) return;
+            const lat = parseFloat(rep.latitud), lng = parseFloat(rep.longitud);
+            if (isNaN(lat) || isNaN(lng) || rep.estado === 'cancelada') return;
+            const resuelto = rep.estado === 'resuelto';
+            const icono = L.divIcon({
+                className: '',
+                html: `<div class="pin-reporte ${t.clase}${resuelto ? ' pin-resuelto' : ''}"><span>${t.icono}</span></div>`,
+                iconSize: [38, 38], iconAnchor: [19, 19], popupAnchor: [0, -18]
             });
+            const titulo = escaparHtml(rep[t.campo] || rep.nombre_reporte || t.etiqueta);
+            const estado = escaparHtml(String(rep.estado || 'pendiente').replace('_', ' '));
+            const fecha = rep.created_at ? new Date(rep.created_at).toLocaleDateString() : '';
+            L.marker([lat, lng], { icon: icono })
+                .bindPopup(`<strong>${t.icono} ${titulo}</strong><br><small>${t.etiqueta}<br>Estado: ${estado}<br>${fecha}</small>`)
+                .addTo(capaReportesMapa);
+            total++;
         });
         capaReportesMapa.addTo(mapInstance);
         const info = document.getElementById('leyendaMapaTotal');
@@ -360,8 +359,17 @@ let rutasCiudadano = [];
 let miBarrioRuta = '', miMunicipioRuta = '';
 let buscadorRutasActivo = false;
 
-const rutaEsMia = r => miBarrioRuta && normalizarTexto(r.barrio) === normalizarTexto(miBarrioRuta) &&
+const rutaEsMiaExacta = r => miBarrioRuta && normalizarTexto(r.barrio) === normalizarTexto(miBarrioRuta) &&
     (!miMunicipioRuta || normalizarTexto(r.municipio) === normalizarTexto(miMunicipioRuta));
+
+// Igual que en el servidor: "Laureles Altos" usa la ruta de "Laureles" si no hay una ruta con su nombre exacto
+function rutaEsMia(r) {
+    if (rutaEsMiaExacta(r)) return true;
+    if (!miBarrioRuta || rutasCiudadano.some(rutaEsMiaExacta)) return false;
+    const mio = normalizarTexto(miBarrioRuta), suyo = normalizarTexto(r.barrio);
+    return !!suyo && mio.startsWith(suyo + ' ') &&
+        (!miMunicipioRuta || normalizarTexto(r.municipio) === normalizarTexto(miMunicipioRuta));
+}
 
 function renderizarListaRutas() {
     const cont = document.getElementById('listaRutas');
@@ -460,7 +468,7 @@ export async function cargarRutasCiudadano() {
 
         // Respaldo en el celular: si hoy pasa el camión por tu sector y el aviso del servidor no llegó, se genera aquí
         const hoy = DIAS_SEMANA[new Date().getDay()];
-        const rutaHoy = rutas.find(r => rutaEsMia(r) && r.estado_recorrido !== 'suspendida' &&
+        const rutaHoy = rutas.find(r => rutaEsMiaExacta(r) && r.estado_recorrido !== 'suspendida' &&
             String(r.dia_semana || '').split(',').some(d => normalizarTexto(d) === normalizarTexto(hoy)));
         if (!rutaHoy) return;
         // Misma clave que el aviso del servidor (rutas_avisos_tick) para que no salga dos veces

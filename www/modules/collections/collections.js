@@ -60,7 +60,7 @@ function convertirYComprimirImagenABase64(file, maxLado = FOTO_MAX_LADO) {
         if (!file) { resolve(null); return; }
 
         const lector = new FileReader();
-        lector.onerror = error => reject(error);
+        lector.onerror = () => reject(new Error("No se pudo leer la foto. Tómala de nuevo o elige otra."));
         lector.onload = () => {
             const img = new Image();
             img.onerror = () => reject(new Error("No se pudo leer la imagen seleccionada."));
@@ -193,13 +193,14 @@ async function verificarUsuarioBloqueado(email) {
 }
 
 const TABLAS_REPORTES = [
-    { tabla: 'reportes_abandonados', extra: 'tipo_afectacion, lugar_direccion, municipio', categoriaNombre: 'Problemas de la ciudad', icono: '🗑️' },
-    { tabla: 'reportes_violencia_animal', extra: 'tipo_situacion, lugar_direccion, municipio', categoriaNombre: 'Violencia Animal', icono: '🐾' },
-    { tabla: 'reportes_ciudadania', extra: 'tipo_propuesta', categoriaNombre: 'Ciudadanía Activa', icono: '💡' },
-    { tabla: 'reportes_reciclaje', extra: 'tipo_residuo, lugar_direccion, municipio', categoriaNombre: 'Entrega a recicladores', icono: '♻️' }
+    { tabla: 'reportes_retiro', categoriaNombre: 'Retirar Residuo', icono: '🚛' },
+    { tabla: 'reportes_abandonados', categoriaNombre: 'Problemas de la ciudad', icono: '🗑️' },
+    { tabla: 'reportes_violencia_animal', categoriaNombre: 'Violencia Animal', icono: '🐾' },
+    { tabla: 'reportes_ciudadania', categoriaNombre: 'Ciudadanía Activa', icono: '💡' },
+    { tabla: 'reportes_reciclaje', categoriaNombre: 'Entrega a recicladores', icono: '♻️' }
 ];
 
-function tarjetaReporte(rep, miEmail) {
+function tarjetaReporte(rep) {
             const idGenerado = rep.codigo ? `#${rep.codigo}` : `#${rep.id}`;
             const tituloResumen = escaparHtml(rep.nombre_reporte || rep.tipo_residuo || rep.tipo_afectacion || rep.tipo_situacion || rep.tipo_propuesta || 'Incidencia reportada');
             const direccionTexto = escaparHtml(rep.lugar_direccion || textoUbicacionReporte(rep));
@@ -270,14 +271,12 @@ async function cargarReportes(reiniciar) {
     cargandoReportes = true;
     try {
         // El servidor devuelve los reportes sin datos personales y marca cuáles son míos (es_mio)
-        const { data: filas, error } = await supabaseClient.rpc('eco_reportes_listado', { p_antes: cursorReportes, p_limite: REPORTES_POR_PAGINA });
+        const { data, error } = await supabaseClient.rpc('reportes_generales', { p_antes: cursorReportes, p_limite: REPORTES_POR_PAGINA });
         if (error) throw error;
-        const porTabla = Object.fromEntries(TABLAS_REPORTES.map(t => [t.tabla, t]));
-        const unidos = (filas || []).map(r => {
-            const t = porTabla[r.origenTabla] || {};
-            return { ...r, categoriaNombre: t.categoriaNombre || 'Reporte', icono: t.icono || '📌' };
+        const pagina = (data || []).map(r => {
+            const t = TABLAS_REPORTES.find(x => x.tabla === r.origen_tabla) || {};
+            return { ...r, origenTabla: r.origen_tabla, categoriaNombre: t.categoriaNombre || 'Reporte', icono: t.icono || '📌' };
         });
-        const pagina = unidos.slice(0, REPORTES_POR_PAGINA);
 
         if (pagina.length === 0 && !cursorReportes) {
             contenedor.innerHTML = `
@@ -294,9 +293,8 @@ async function cargarReportes(reiniciar) {
         if (pagina.length) cursorReportes = pagina[pagina.length - 1].created_at;
         window.cacheReportesLocales = (window.cacheReportesLocales || []).concat(pagina);
 
-        const miEmail = emailUsuarioApp();
         contenedor.querySelector('#centinelaReportes')?.remove();
-        contenedor.insertAdjacentHTML('beforeend', pagina.map(rep => tarjetaReporte(rep, miEmail)).join(''));
+        contenedor.insertAdjacentHTML('beforeend', pagina.map(rep => tarjetaReporte(rep)).join(''));
 
         if (!finReportes) {
             contenedor.insertAdjacentHTML('beforeend', '<div id="centinelaReportes" style="text-align:center; padding:16px; color:#888; font-size:13px;">Cargando más…</div>');
@@ -304,6 +302,8 @@ async function cargarReportes(reiniciar) {
         }
     } catch (err) {
         console.error("Error al cargar reportes:", err);
+        contenedor.querySelector('#centinelaReportes')?.remove();
+        mostrarToast('No se pudieron cargar los reportes. Revisa tu conexión.');
     } finally {
         cargandoReportes = false;
     }
@@ -363,7 +363,7 @@ const CONSTRUCTORES_REPORTE = {
         return {
             tabla: 'reportes_retiro',
             payload: {
-                nombre_reporte: campo('nombreRetirar'),
+                nombre_reporte: tipoResiduo,   // el tipo de residuo es el título
                 tipo_residuo: tipoResiduo,
                 municipio: base.municipio,
                 ...coordenadas(base.lat, base.lng),
@@ -382,10 +382,10 @@ const CONSTRUCTORES_REPORTE = {
         return {
             tabla: 'reportes_abandonados',
             payload: {
-                nombre_reporte: campo('nombreAbandonados'),
+                nombre_reporte: campo('subtipoAbandonados'),   // el tipo de afectación es el título
                 tipo_afectacion: campo('subtipoAbandonados'),
                 municipio: base.municipio,
-                lugar_direccion: campo('lugarAbandonados'),
+                lugar_direccion: campo('lugarAbandonados').trim() || null,   // opcional
                 cuando_ocurre: cuando,
                 recurrente: campo('recurrenteAbandonados') || 'No',
                 ...coordenadas(base.lat, base.lng),
@@ -500,7 +500,7 @@ export async function enviarReporteSupabase(event, categoriaReporte) {
         else mostrarSeccion('mis-reportes', true);
 
     } catch (err) {
-        alert("Hubo un error al enviar el reporte: " + err.message);
+        alert("Hubo un error al enviar el reporte: " + (err?.message || "revisa tu conexión e intenta de nuevo."));
     }
 }
 
@@ -511,7 +511,8 @@ export async function abrirDetalleSolicitud(id, tablaOrigen) {
     if (!supabaseClient) return;
 
     try {
-        const { data, error } = await supabaseClient.rpc('eco_reporte_detalle', { p_tabla: tablaOrigen, p_id: String(id) });
+        // Propio: completo. De otro ciudadano: sin correo, foto ni datos personales (lo decide el servidor).
+        const { data, error } = await supabaseClient.rpc('reporte_detalle', { p_tabla: tablaOrigen, p_id: String(id) });
         if (error || !data) throw new Error("No se pudo cargar el reporte.");
 
         estado.reporteSeleccionado = { ...data, tablaOrigen };
