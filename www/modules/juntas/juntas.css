@@ -1,0 +1,38 @@
+/* Sección "Mi junta" e invitación */
+.jt-tarjeta { background: var(--blanco); border: 1px solid var(--borde); border-radius: var(--radio-card); padding: 16px; margin-bottom: 12px; color: var(--texto-principal); }
+.jt-tarjeta h3 { color: var(--primario); margin: 0 0 8px; font-size: 1.1rem; }
+.jt-tarjeta p { margin: 0 0 10px; line-height: 1.5; }
+.jt-tarjeta small { color: var(--texto-secundario); }
+.jt-tarjeta summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+.jt-tarjeta details[open] summary, details.jt-tarjeta[open] summary { margin-bottom: 10px; }
+.jt-verde { background: var(--primario); border-color: var(--primario); color: #fff; }
+.jt-verde h3, .jt-verde small { color: #fff; }
+.jt-alerta { background: #fdecea; border-color: #c62828; }
+.jt-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+.jt-ok { color: var(--secundario); }
+.jt-dato { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--borde); }
+.jt-dato:last-child { border-bottom: 0; }
+.jt-dato span { color: var(--texto-secundario); }
+.jt-dato b { text-align: right; overflow-wrap: anywhere; min-width: 0; }
+
+.jt-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.jt-tabs button { border: 1px solid var(--borde); background: var(--blanco); color: var(--primario); border-radius: 99px; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.jt-tabs button[aria-selected="true"] { background: var(--secundario); border-color: var(--secundario); color: #fff; }
+
+.jt-campo { display: block; margin-bottom: 12px; }
+.jt-campo span { display: block; font-weight: 700; color: var(--primario); margin-bottom: 5px; }
+.jt-campo input, .jt-campo select { width: 100%; min-height: 44px; padding: 10px; border: 1px solid #9dbf9f; border-radius: 8px; background: #fff; color: var(--texto-principal); font: inherit; }
+.jt-tarjeta fieldset { border: 1px solid var(--borde); border-radius: 10px; padding: 12px; margin: 0 0 12px; min-width: 0; }
+.jt-tarjeta legend { font-weight: 700; padding: 0 6px; }
+.jt-tarjeta .jt-legal { font-size: .85rem; color: var(--texto-secundario); background: var(--fondo-app); border-radius: 8px; padding: 10px; }
+.jt-check { display: flex; gap: 10px; margin-bottom: 14px; }
+.jt-check input { width: 22px; height: 22px; flex: none; }
+
+.jt-botones { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.jt-btn { padding: 12px; min-height: 44px; border: 1px solid var(--secundario); border-radius: 10px; background: #fff; color: var(--primario); font: inherit; font-weight: 600; cursor: pointer; }
+.jt-enlace { border: 0; background: none; color: var(--texto-secundario); text-decoration: underline; padding: 12px; font: inherit; cursor: pointer; }
+.jt-pie { text-align: center; }
+.jt-carnet { text-align: center; }
+.jt-qr { background: #fff; border-radius: 12px; padding: 12px; width: 224px; margin: 8px auto 12px; }
+.jt-qr img { display: block; }
+.quick-card.jt-ancha { grid-column: 1 / -1; }

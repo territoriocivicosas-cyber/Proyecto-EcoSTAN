@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="modules/map_routing/map.css">
     <link rel="stylesheet" href="modules/collections/collections.css">
     <link rel="stylesheet" href="modules/ciudadania/ciudadania.css">
+    <link rel="stylesheet" href="modules/juntas/juntas.css">
     <link rel="stylesheet" href="modules/education/education.css">
     <link rel="stylesheet" href="modules/rewards/rewards.css">
 
@@ -116,6 +117,13 @@
 
                 <hr class="menu-sep">
 
+                <h3 class="menu-grupo">Mi barrio</h3>
+                <button class="menu-item" onclick="abrirMiJunta()">
+                    <span class="menu-ico">🏘️</span><span class="menu-txt">Mi junta de acción comunal</span><span class="menu-flecha">›</span>
+                </button>
+
+                <hr class="menu-sep">
+
                 <h3 class="menu-grupo">Ayuda</h3>
                 <button class="menu-item" onclick="abrirInfo('tour')">
                     <span class="menu-ico">🚩</span><span class="menu-txt">Ver tour de bienvenida</span><span class="menu-flecha">›</span>
@@ -216,6 +224,11 @@
                     <span class="qc-icon">📝</span>
                     <span class="qc-label">Crear Reporte</span>
                 </button>
+
+                <button class="quick-card jt-ancha" onclick="abrirMiJunta()">
+                    <span class="qc-icon">🏘️</span>
+                    <span class="qc-label">Mi junta de acción comunal</span>
+                </button>
             </div>
 
             <div class="section-title" style="margin-top: 30px;">
@@ -240,6 +253,16 @@
 
 
 
+
+        <!-- MI JUNTA DE ACCIÓN COMUNAL (modules/juntas/mi-junta.js) -->
+        <section id="mi-junta" class="seccion">
+            <div class="section-title">
+                <div>
+                    <h2>Mi junta de acción comunal</h2>
+                </div>
+            </div>
+            <div id="miJuntaContenido"></div>
+        </section>
 
         <!-- DATOS PERSONALES -->
         <section id="perfil-datos-personales" class="seccion">

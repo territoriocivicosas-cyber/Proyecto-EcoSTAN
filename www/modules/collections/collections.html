@@ -288,11 +288,6 @@
 
     <form onsubmit="enviarReporteSupabase(event, 'Violencia Animal')" style="background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
         <div style="margin-bottom: 15px;">
-            <label style="display: block; margin-bottom: 5px; font-weight: bold; color: var(--primario);">Título o Nombre del reporte:</label>
-            <input type="text" id="nombreViolenciaAnimal" placeholder="Ej: Perro amarrado sin agua ni alimento" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--borde);">
-        </div>
-
-        <div style="margin-bottom: 15px;">
             <label style="display: block; margin-bottom: 5px; font-weight: bold; color: var(--primario);">Tipo de situación:</label>
             <select id="subtipoViolenciaAnimal" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--borde);">
                 <option value="">Seleccione...</option>
@@ -306,8 +301,8 @@
         </div>
 
         <div style="margin-bottom: 15px;">
-            <label style="display: block; margin-bottom: 5px; font-weight: bold; color: var(--primario);">Lugar (Dirección o referencia):</label>
-            <input type="text" id="lugarViolenciaAnimal" placeholder="Ej: Calle 45 con Cra 20, Barrio..." required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--borde);">
+            <label style="display: block; margin-bottom: 5px; font-weight: bold; color: var(--primario);">Lugar (Dirección o referencia) <span style="font-weight: normal; color: #666;">– opcional</span>:</label>
+            <input type="text" id="lugarViolenciaAnimal" placeholder="Ej: Calle 45 con Cra 20, Barrio..." style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--borde);">
         </div>
 
         <div style="margin-bottom: 15px;">

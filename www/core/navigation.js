@@ -257,7 +257,8 @@ function cambiarTitulo(nombre) {
         "reporte-violencia-animal": "Violencia Animal",
         "reporte-reciclaje-ciclogo": "Entregar a Recicladores",
         "reporte-ciudadania-activa": "Ciudadanía Activa",
-        "mis-propuestas-ca": "Mis propuestas"
+        "mis-propuestas-ca": "Mis propuestas",
+        "mi-junta": "Mi junta"
     };
 
     if (titulo) {

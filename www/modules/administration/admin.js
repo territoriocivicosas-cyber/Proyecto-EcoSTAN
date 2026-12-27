@@ -6,7 +6,7 @@
    La sesión, el cliente de Supabase y las rutas vienen de /core.
 ========================================== */
 import { supabaseClient, crearClienteSinSesion } from '../../core/supabaseClient.js';
-import { RUTAS, datosAdminApp, guardarDependenciaAdmin, cerrarSesionGlobal } from '../../core/authService.js';
+import { RUTAS, datosAdminApp, guardarDependenciaAdmin, cerrarSesionGlobal, validarPermisosAdministrativos } from '../../core/authService.js';
 import { crearAnalitica } from './analitica.js';
 import { crearTerritorios } from './territorios.js';
 import { crearCiudadaniaAdmin } from './ciudadania-admin.js';
@@ -15,6 +15,7 @@ import { crearEquipoOrg } from './equipo-org.js';
 import { crearPGIRS } from './pgirs.js';
 import { crearErrores, crearSeguridad } from './soporte.js';
 import { crearTiendasAdmin } from './tiendas-admin.js';
+import { crearJuntasAdmin } from './juntas-admin.js';
 import { escaparHtml as escaparHTML, normalizarTexto as normTxt, fechaLocalISO as hoyLocal, alDOMListo } from '../../core/utils.js';
 
 let dependenciaUsuario = datosAdminApp().dependencia;
@@ -1164,11 +1165,16 @@ async function aplicarPermisosDependencia() {
     try {
         // El correo se toma de la sesión de Supabase o, si el login no la usa, de lo guardado en el navegador
         const { data: ses } = await supabaseClient.auth.getUser();
-        let email = ((ses && ses.user && ses.user.email) || '').toLowerCase();
+        let email = ((ses && ses.user && ses.user.email) || '').toLowerCase(), rolPanel = '';
         if (!email) { window.location.href = RUTAS.loginAdmin; return; }
         emailActual = email;
         if (email) {
-            const { data: fila } = await supabaseClient.from('usuarios_panel').select('*').eq('email', email).maybeSingle();
+            const { data: fila, error: errFila } = await supabaseClient.from('usuarios_panel').select('*').eq('email', email).maybeSingle();
+            if (errFila) throw errFila;
+            const perfil = await validarPermisosAdministrativos(ses.user.id);
+            rolPanel = ((perfil && perfil.rol) || '').toLowerCase();
+            // Un ciudadano registrado no es personal: sin fila en el panel ni perfil asignado, no entra
+            if (!fila && !perfil) { alert("Tu correo no tiene acceso al panel administrativo."); cerrarSesion(); return; }
             if (fila) {
                 if (fila.activo === false) { alert("Tu cuenta está desactivada. Contacta al administrador del sistema."); cerrarSesion(); return; }
                 dependenciaUsuario = (fila.dependencia || '').toLowerCase();
@@ -1176,7 +1182,7 @@ async function aplicarPermisosDependencia() {
             }
         }
         // Dueño del sistema: por dependencia, por rol guardado o por correo de arranque
-        esSuperadmin = (dependenciaUsuario === 'superadmin' || datosAdminApp().rol === 'superadmin' || SUPERADMIN_EMAILS.includes(email));
+        esSuperadmin = (dependenciaUsuario === 'superadmin' || rolPanel === 'superadmin' || SUPERADMIN_EMAILS.includes(email));
         if (esSuperadmin) dependenciaUsuario = 'superadmin';
         console.info('[Panel] correo:', email || '(sin sesión)', '| dependencia:', dependenciaUsuario, '| superadmin:', esSuperadmin);
         configDependencia = null;   // "Dependencias y casos" se retiró: los permisos se fijan en Accesos y módulos
@@ -1316,7 +1322,7 @@ async function crearUsuarioPanel(e) {
         const orgCreada = await territorios.vincularUsuario(filaU.id);
         document.getElementById('formUsuarioPanel').reset();
         await cargarUsuariosPanel();
-        alert("Usuario registrado" + (orgCreada ? " y vinculado a " + orgCreada.nombre + " con sus módulos por defecto" : "") + ".\n\nIngresa por: https://territoriocivico.com/acceso\nSi la cuenta es nueva, primero debe confirmar el correo que le llega.");
+        alert("Usuario registrado" + (orgCreada ? " y vinculado a " + orgCreada.nombre + " con sus módulos por defecto" : "") + ".\n\nIngresa por: https://ecostan.territoriocivico.com/admin-login\nSi la cuenta es nueva, primero debe confirmar el correo que le llega.");
         territorios.cargar(); territorios.montarFormUsuario();
     } catch (err) { alert("Error al registrar el usuario: " + err.message); }
 }
@@ -1595,6 +1601,7 @@ const MENU_AREAS = [
         { v: 'superadmin_panel', sec: 'territorios', ico: '🗺️', t: 'Territorios (municipios)' },
         { v: 'superadmin_panel', sec: 'organizaciones', ico: '🏢', t: 'Organizaciones' },
         { v: 'superadmin_panel', sec: 'tiendas', ico: '🏪', t: 'MiTienda (tenderos)' },
+        { v: 'superadmin_panel', sec: 'juntas', ico: '🏘️', t: 'MiJunta (juntas comunales)' },
         { v: 'superadmin_panel', sec: 'accesos', ico: '🔑', t: 'Accesos y módulos' },
         { v: 'superadmin_panel', sec: 'usuarios', ico: '🛡️', t: 'Usuarios del panel' },
         { v: 'superadmin_panel', sec: 'alertas', ico: '🔔', t: 'Alertas y notificaciones' },
@@ -1678,13 +1685,17 @@ function mostrarSeccionRutas(sec) {
     actualizarTituloModulo();
 }
 
-let tiendasAdmin = null;
+let tiendasAdmin = null, juntasAdmin = null;
 function mostrarSeccionSuper(sec) {
     seccionSuper = sec || 'usuarios';
     document.querySelectorAll('#panelSuperadmin > [data-sec]').forEach(c => { c.style.display = (c.dataset.sec === seccionSuper) ? '' : 'none'; });
     if (seccionSuper === 'tiendas') {
         if (!tiendasAdmin) tiendasAdmin = crearTiendasAdmin({ db: supabaseClient, esc: escaparHTML });
         tiendasAdmin.pintar();
+    }
+    if (seccionSuper === 'juntas') {
+        if (!juntasAdmin) juntasAdmin = crearJuntasAdmin({ db: supabaseClient, esc: escaparHTML });
+        juntasAdmin.pintar();
     }
     actualizarTituloModulo();
 }

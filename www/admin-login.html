@@ -1,10 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <script>
-        // En la web, el personal entra por el login único de Territorio Cívico
-        if (/(^|\.)territoriocivico\.com$/.test(location.hostname)) location.replace('https://territoriocivico.com/acceso');
-    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Acceso Administrativo - EcoSTAN</title>
@@ -113,12 +109,19 @@
 
             <button type="submit" id="btnAdminLogin" class="btn-primary-custom">Ingresar al Panel</button>
         </form>
+        <p style="text-align:center;margin-top:14px;"><button type="button" id="btnRecuperarAdmin" style="background:none;border:0;padding:0;color:#1b4332;font-size:14px;text-decoration:underline;cursor:pointer;">¿Olvidaste tu contraseña?</button></p>
         <p style="text-align:center;margin-top:18px;"><a href="home.html" style="color:#1b4332;font-size:14px;text-decoration:none;">← Volver al inicio</a></p>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module">
-        import { iniciarSesionAdminSupabase } from './modules/auth/auth.js';
+        import { iniciarSesionAdminSupabase, recuperarPasswordSupabase } from './modules/auth/auth.js';
+
+        document.getElementById('btnRecuperarAdmin').onclick = () => {
+            const email = document.getElementById('adminEmail').value.trim();
+            if (!email) { alert('Escribe tu correo arriba y vuelve a tocar "¿Olvidaste tu contraseña?".'); return; }
+            recuperarPasswordSupabase(email);
+        };
 
         window.ejecutarLoginAdmin = async function(e) {
             e.preventDefault();

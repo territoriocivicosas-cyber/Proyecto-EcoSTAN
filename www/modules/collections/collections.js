@@ -400,10 +400,10 @@ const CONSTRUCTORES_REPORTE = {
         return {
             tabla: 'reportes_violencia_animal',
             payload: {
-                nombre_reporte: campo('nombreViolenciaAnimal'),
+                nombre_reporte: campo('subtipoViolenciaAnimal'),   // el tipo de situación es el título
                 tipo_situacion: campo('subtipoViolenciaAnimal'),
                 municipio: base.municipio,
-                lugar_direccion: campo('lugarViolenciaAnimal'),
+                lugar_direccion: campo('lugarViolenciaAnimal').trim() || null,   // opcional
                 detalle_situacion: campo('detalleViolenciaAnimal'),
                 ...coordenadas(base.lat, base.lng),
                 foto_url: base.fotoUrl

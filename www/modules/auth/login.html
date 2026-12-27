@@ -280,28 +280,6 @@
             <button type="button" class="btn-secondary-custom" onclick="cambiarVista('vistaLogin')">← Cancelar</button>
         </div>
 
-        <!-- ================= VISTA 4: ACCESO ADMINISTRATIVO (superadmin y dependencias) ================= -->
-        <div id="vistaAdmin" class="form-view">
-            <h2>Acceso administrativo</h2>
-            <p style="font-size: 13px; color: #666; margin-bottom: 20px;">Exclusivo para Alcaldía y Empresas Operadoras.</p>
-
-            <form onsubmit="ejecutarLoginAdmin(event)">
-                <div class="form-group">
-                    <label>Correo electrónico</label>
-                    <input type="email" id="adminEmail" class="form-control" placeholder="correo@dominio.com" required>
-                </div>
-
-                <div class="form-group">
-                    <label>Contraseña</label>
-                    <input type="password" id="adminPassword" class="form-control" placeholder="Escribe tu contraseña" required>
-                </div>
-
-                <button type="submit" id="btnAdminLogin" class="btn-primary-custom">Ingresar al panel</button>
-            </form>
-
-            <button type="button" class="btn-secondary-custom" onclick="cambiarVista('vistaLogin')">← Volver a iniciar sesión</button>
-        </div>
-
         <div style="margin-top:14px;"><button type="button" class="tc-link" onclick="document.getElementById('tcEco').classList.add('on')">Términos y condiciones · Política de privacidad</button> · <button type="button" class="tc-link" onclick="document.getElementById('tcCiclo').classList.add('on')">CicloGo (próximamente)</button></div>
         <div>
             <a href="../../index.html" class="back-home">Volver al inicio de la app</a>
@@ -311,7 +289,7 @@
     <!-- Importamos el módulo de autenticación -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module">
-        import { iniciarSesionSupabase, registrarUsuarioSupabase, recuperarPasswordSupabase, reenviarActivacionSupabase, iniciarSesionAdminSupabase } from './auth.js';
+        import { iniciarSesionSupabase, registrarUsuarioSupabase, recuperarPasswordSupabase, reenviarActivacionSupabase } from './auth.js';
 
         window.cambiarVista = function(idVista) {
             document.querySelectorAll('.form-view').forEach(v => v.classList.remove('active'));
@@ -340,20 +318,6 @@
             if (boton) { boton.disabled = true; boton.textContent = 'Enviando correo...'; }
             await registrarUsuarioSupabase(nombre, email);
             if (boton) { boton.disabled = false; boton.textContent = 'Registrarme'; }
-        }
-
-        window.ejecutarLoginAdmin = async function(e) {
-            e.preventDefault();
-            const email = document.getElementById('adminEmail').value;
-            const password = document.getElementById('adminPassword').value;
-            const btn = document.getElementById('btnAdminLogin');
-
-            btn.disabled = true;
-            try {
-                await iniciarSesionAdminSupabase(email, password);
-            } finally {
-                btn.disabled = false;
-            }
         }
 
         window.ejecutarRecuperacion = async function(e) {

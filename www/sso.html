@@ -22,7 +22,7 @@
     </div>
 
     <!--
-      Acceso único desde https://territoriocivico.com/acceso
+      Entrada al panel con una sesión enviada desde Territorio Cívico
       Esa página inicia sesión en el mismo proyecto de Supabase y envía aquí la sesión
       en el fragmento (#), que nunca viaja al servidor. Esta página la guarda, valida los
       permisos de administrador y abre el panel.
@@ -35,7 +35,7 @@
         const mensaje = document.getElementById('mensaje');
         const fallar = (texto) => {
             document.getElementById('rueda').style.display = 'none';
-            mensaje.innerHTML = texto + '<br><br><a href="https://territoriocivico.com/acceso">Volver al acceso</a>';
+            mensaje.innerHTML = texto + '<br><br><a href="admin-login.html">Volver al acceso</a>';
         };
 
         const datos = new URLSearchParams(window.location.hash.slice(1));

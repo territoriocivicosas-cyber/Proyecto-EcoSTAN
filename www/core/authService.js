@@ -4,9 +4,10 @@
    (userRole / userDependencia / userEmail), sesión de Supabase, rutas y operaciones de cuenta.
    Ningún otro archivo debe leer esas claves de localStorage ni escribir una ruta de login a mano.
 ========================================== */
-import { supabaseClient } from './supabaseClient.js';
+import { supabaseClient, obtenerClienteAdmin, esPaginaAdmin } from './supabaseClient.js';
 
 const CLAVE_USUARIO = 'usuarioLogueado';
+export const CLAVE_SESION_MIJUNTA = 'mijunta-sesion';   // sesión de la junta comunal (modules/juntas/datos.js)
 const CLAVES_ADMIN = ['userRole', 'userDependencia', 'userEmail'];
 
 /* Rutas centralizadas (se resuelven respecto a este archivo, así funcionan en
@@ -20,15 +21,10 @@ const aRuta = ruta => new URL(ruta, import.meta.url).href;
 export const URL_WEB_AUTH = 'https://ecostan.territoriocivico.com/auth-callback.html';
 const urlAuthLista = () => !/CAMBIA-ESTE-DOMINIO/.test(URL_WEB_AUTH);
 
-/* En la web (ecostan.territoriocivico.com) el acceso del personal es el login único de
-   territoriocivico.com/acceso. En la app Android o de escritorio se usa admin-login.html. */
-export const ACCESO_UNICO = 'https://territoriocivico.com/acceso';
-export const enWebTerritorio = /(^|\.)territoriocivico\.com$/.test(window.location.hostname);
-
 export const RUTAS = {
     inicio:     aRuta('../home.html'),
     login:      aRuta('../modules/auth/login.html'),
-    loginAdmin: enWebTerritorio ? ACCESO_UNICO : aRuta('../admin-login.html'),
+    loginAdmin: aRuta('../admin-login.html'),   // único acceso al panel (web, Android y escritorio)
     admin:      aRuta('../modules/administration/admin.html')
 };
 
@@ -63,7 +59,13 @@ export function exigirLogin(mensaje) {
     return false;
 }
 
-// Cierra la sesión en Supabase y borra los datos locales (ciudadano y administrador)
+// Sesión del ciudadano que muestra la app; null si venció o es de otra cuenta
+export async function sesionCiudadano() {
+    const sesion = await obtenerSesionActual();
+    return sesion && String(sesion.user?.email || '').toLowerCase() === emailUsuarioApp() ? sesion : null;
+}
+
+// En la app cierra todo (ciudadano y administrador); en el panel, solo la del administrador
 export async function cerrarSesionGlobal() {
     if (supabaseClient) {
         try {
@@ -72,7 +74,11 @@ export async function cerrarSesionGlobal() {
             console.warn("Error al cerrar sesión en Supabase:", e);
         }
     }
-    localStorage.removeItem(CLAVE_USUARIO);
+    if (!esPaginaAdmin) {
+        try { await obtenerClienteAdmin()?.auth.signOut({ scope: 'local' }); } catch (e) { /* no había sesión de panel */ }
+        localStorage.removeItem(CLAVE_USUARIO);
+        localStorage.removeItem(CLAVE_SESION_MIJUNTA);
+    }
     CLAVES_ADMIN.forEach(k => localStorage.removeItem(k));
 }
 
@@ -144,22 +150,24 @@ export async function actualizarPasswordUsuario(nuevoPassword) {
     return { local: false };
 }
 
-// Guarda el perfil en el celular y lo sincroniza con Supabase (si la columna municipio no existe, reintenta sin ella)
+// Guarda el perfil en el celular y lo sincroniza con Supabase (si la columna municipio no existe, reintenta sin ella).
+// Devuelve true solo si quedó guardado en el servidor.
 export async function guardarPerfilUsuario(usuario) {
     guardarUsuarioLocal(usuario);
-    if (!supabaseClient || !usuario.id) return;
+    if (!supabaseClient || !usuario.id) return false;
     try {
         const base = { id: usuario.id, email: usuario.email, nombre: usuario.nombre, edad: usuario.edad, barrio: usuario.barrio };
         const discapacidad = 'discapacidad' in usuario
             ? { discapacidad: usuario.discapacidad || null, tipos_discapacidad: usuario.tipos_discapacidad || null, autoriza_dato_sensible: !!usuario.autoriza_dato_sensible }
             : {};
         const { error: errMun } = await supabaseClient.from('usuarios_registrados').upsert({ ...base, municipio: usuario.municipio, ...discapacidad });
-        if (errMun) {
-            console.warn('Perfil completo no guardado, se reintenta con lo básico:', errMun.message);
-            await supabaseClient.from('usuarios_registrados').upsert(base);
-        }
+        if (!errMun) return true;
+        console.warn('Perfil completo no guardado, se reintenta con lo básico:', errMun.message);
+        const { error } = await supabaseClient.from('usuarios_registrados').upsert(base);
+        return !error;
     } catch (err) {
         console.error("Error al sincronizar datos de usuario en Supabase:", err);
+        return false;
     }
 }
 
@@ -177,9 +185,10 @@ export async function leerPerfilUsuario() {
 /* ---------- Administrador (superadmin y dependencias) ---------- */
 // Rol y dependencia viven en la tabla profiles
 export async function validarPermisosAdministrativos(userId) {
-    if (!supabaseClient || !userId) return null;
+    const db = obtenerClienteAdmin();
+    if (!db || !userId) return null;
     try {
-        const { data, error } = await supabaseClient
+        const { data, error } = await db
             .from('profiles')
             .select('rol, dependencia')
             .eq('id', userId)
@@ -202,14 +211,14 @@ export const datosAdminApp = () => ({
     email: localStorage.getItem('userEmail') || ''
 });
 
-/* Login administrativo único: lo usan tanto "Acceso administrativo" de login.html (móvil)
-   como admin-login.html (app de escritorio). Devuelve { error: 'mensaje' } o { rol, dependencia, email }. */
+/* Login administrativo único: solo admin-login.html. Devuelve { error: 'mensaje' } o { rol, dependencia, email }. */
 export async function iniciarSesionAdministrativo(emailCrudo, password) {
-    if (!supabaseClient) return { error: "Error de conexión con Supabase." };
+    const db = obtenerClienteAdmin();
+    if (!db) return { error: "Error de conexión con Supabase." };
     const email = String(emailCrudo || '').trim().toLowerCase();
 
     // 1. Autenticación
-    const { data: authData, error: authError } = await supabaseClient.auth.signInWithPassword({ email, password });
+    const { data: authData, error: authError } = await db.auth.signInWithPassword({ email, password });
     if (authError || !authData || !authData.user) return { error: "Acceso denegado: Credenciales incorrectas." };
 
     return completarAccesoAdministrativo(authData.user);
@@ -218,25 +227,26 @@ export async function iniciarSesionAdministrativo(emailCrudo, password) {
 /* Pasos 2 a 4 del acceso administrativo, con una sesión ya iniciada.
    Lo usan el login de este proyecto y sso.html (acceso único desde territoriocivico.com/acceso). */
 export async function completarAccesoAdministrativo(usuario) {
-    if (!supabaseClient || !usuario) return { error: "No hay una sesión válida." };
+    const db = obtenerClienteAdmin();
+    if (!db || !usuario) return { error: "No hay una sesión válida." };
     const email = String(usuario.email || '').trim().toLowerCase();
 
     // 2. Permisos: la tabla usuarios_panel manda (es la que administra el superadmin).
     //    profiles es opcional: las cuentas que ya existían (correo personal o de la empresa)
     //    se agregan al panel sin perfil.
     const perfil = await validarPermisosAdministrativos(usuario.id);
-    const { data: panel } = await supabaseClient
+    const { data: panel } = await db
         .from('usuarios_panel')
         .select('activo, dependencia')
         .eq('email', email)
         .maybeSingle();
 
     if (panel && panel.activo === false) {
-        await supabaseClient.auth.signOut();
+        await db.auth.signOut();
         return { error: "Tu cuenta está desactivada. Contacta al administrador del sistema." };
     }
     if (!perfil && !panel) {
-        await supabaseClient.auth.signOut();
+        await db.auth.signOut();
         return { error: "Tu usuario no está autorizado como administrador." };
     }
 

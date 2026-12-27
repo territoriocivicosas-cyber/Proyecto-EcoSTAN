@@ -4,7 +4,7 @@
    perfil, políticas, compartir y cierre de sesión. Toda la lógica de negocio vive en /modules.
    home.html debe cargarlo como módulo:  <script type="module" src="app.js"></script>
 ========================================== */
-import { datosUsuarioApp, estaLogueado, exigirLogin, irALogin, guardarPerfilUsuario, leerPerfilUsuario, actualizarPasswordUsuario, cerrarSesionGlobal } from './core/authService.js';
+import { datosUsuarioApp, estaLogueado, exigirLogin, irALogin, guardarPerfilUsuario, leerPerfilUsuario, sesionCiudadano, actualizarPasswordUsuario, cerrarSesionGlobal } from './core/authService.js';
 import { alDOMListo, iniciarRegistroErrores, mostrarToast, registrarErrorApp } from './core/utils.js';
 import { cargarVistas } from './core/views.js';
 import { supabaseClient } from './core/supabaseClient.js';
@@ -19,6 +19,7 @@ import { iniciarCiudadania } from './modules/ciudadania/ciudadania.js';
 import { iniciarBanners } from './modules/banners/banners.js';
 import { iniciarEducacion, recordarTriviaDiaria } from './modules/education/education.js';
 import { sincronizarEcopuntosNovedades } from './modules/rewards/rewards.js';
+import { iniciarJuntas, ofrecerJunta } from './modules/juntas/juntas.js';
 
 /* ==========================================
    PERFIL Y SESIÓN
@@ -176,10 +177,16 @@ async function guardarDatosPersonales(event) {
     usuario.barrio = (valor('perfilBarrio') || '').trim();
     usuario.municipio = valor('perfilMunicipio') || '';
 
-    await guardarPerfilUsuario(usuario);
+    const guardado = await guardarPerfilUsuario(usuario);
+    if (!guardado) {
+        if (await sesionCiudadano()) mostrarToast('No se pudieron guardar tus datos en el servidor. Revisa tu conexión e intenta de nuevo.');
+        else { alert('Tu sesión venció. Vuelve a ingresar para guardar tus datos.'); irALogin(); }
+        return;
+    }
 
     mostrarToast("¡Datos personales actualizados correctamente!");
     mostrarSeccion('inicio', true);
+    ofrecerJunta();   // con el barrio guardado, se le invita a su junta de acción comunal
 }
 
 async function actualizarPassword(event) {
@@ -279,6 +286,7 @@ alDOMListo(async () => {
     iniciarColecciones();
     iniciarCiudadania();
     iniciarEducacion();
+    iniciarJuntas();
 
     escucharAlertasGeneralesYChat();
     cargarConfigAlertasApp().then(() => {
@@ -292,6 +300,7 @@ alDOMListo(async () => {
     await obtenerUbicacionGPS();
     await solicitarPermisoNotificaciones();
     registrarNotificacionesPush();
+    ofrecerJunta();   // recordatorio pendiente, o aviso de que la junta de su barrio ya está disponible
 });
 
 // Funciones que home.html invoca desde atributos onclick/onsubmit

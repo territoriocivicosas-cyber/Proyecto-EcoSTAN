@@ -1,6 +1,6 @@
 // Sube este número cada vez que cambies archivos de la app,
 // así el navegador sabe que debe reemplazar la caché vieja.
-const CACHE_NAME = 'ecostan-store-v20';
+const CACHE_NAME = 'ecostan-store-v24';
 
 const ARCHIVOS_PARA_CACHE = [
   '/',
@@ -32,6 +32,10 @@ const ARCHIVOS_PARA_CACHE = [
   '/modules/ciudadania/ciudadania.html',
   '/modules/ciudadania/ciudadania.css',
   '/modules/ciudadania/ciudadania.js',
+  '/modules/juntas/juntas.js',
+  '/modules/juntas/mi-junta.js',
+  '/modules/juntas/datos.js',
+  '/modules/juntas/juntas.css',
   '/modules/map_routing/map.html',
   '/modules/map_routing/map.css',
   '/modules/map_routing/map.js',
