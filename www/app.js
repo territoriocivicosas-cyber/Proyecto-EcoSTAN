@@ -221,7 +221,7 @@ function intentarCrearReporte() {
 
 async function compartirApp() {
     const datos = {
-        title: 'Ciudad Limpia - Bucaramanga',
+        title: 'EcoSTAN',
         text: '¡Ayuda a mantener limpia nuestra ciudad! Usa esta app para reportar y consultar rutas.',
         url: window.location.href
     };

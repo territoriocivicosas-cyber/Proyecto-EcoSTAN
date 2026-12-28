@@ -774,7 +774,7 @@ async function actualizarEstado(tabla, id, nuevoEstado, codigoItem) {
 
         if (nuevoEstado === 'resuelto') {
             const horaHora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            const msgResuelto = `Hola,\n\nTu aviso ${codigoItem ? 'nº ' + codigoItem : ''} ha sido atendido y resuelto por el personal de la Alcaldía de Bucaramanga / Ciudad Limpia.\n\nGracias por reportar y ayudar a proteger nuestra ciudad y bienestar animal 🐾`;
+            const msgResuelto = `Hola,\n\nTu aviso ${codigoItem ? 'nº ' + codigoItem : ''} ha sido atendido y resuelto por el personal de la Alcaldía de Bucaramanga / EcoSTAN.\n\nGracias por reportar y ayudar a proteger nuestra ciudad y bienestar animal 🐾`;
 
             await supabaseClient.from('chat_reportes').insert([
                 { reporte_id: id, tabla_origen: tabla, mensaje: msgResuelto, emisor: 'institucion', hora: horaHora }

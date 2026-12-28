@@ -243,7 +243,7 @@ function registrarBotonAtrasNativo() {
 function cambiarTitulo(nombre) {
     const titulo = document.getElementById("tituloPagina");
     const titulos = {
-        "inicio": "Ciudad Limpia",
+        "inicio": "EcoSTAN",
         "rutas": "Rutas de recolección",
         "avisos": "Avisos",
         "mis-reportes": "Listado",
@@ -262,7 +262,7 @@ function cambiarTitulo(nombre) {
     };
 
     if (titulo) {
-        titulo.textContent = titulos[nombre] || "Ciudad Limpia";
+        titulo.textContent = titulos[nombre] || "EcoSTAN";
     }
 }
 

@@ -31,7 +31,7 @@
 </head>
 <body>
 <main class="card" id="caja" aria-live="polite"><div class="marca">♻️ EcoSTAN</div><div class="ico">⏳</div><h2>Un momento…</h2><p>Estamos verificando tu enlace.</p></main>
-<footer>© 2026 EcoSTAN · Territorio Cívico<br>¿Necesitas ayuda? <a href="mailto:territoriocivicosas@gmail.com">territoriocivicosas@gmail.com</a> · WhatsApp 314 577 3872</footer>
+<footer>© 2026 EcoSTAN · Territorio Cívico<br>¿Necesitas ayuda? <a href="mailto:contacto@territoriocivico.com">contacto@territoriocivico.com</a> · WhatsApp 314 577 3872</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -57,7 +57,7 @@
   function cuentaActivada() {
     mostrado = true;
     pinta('🌱', '¡Tu cuenta está lista!', 'Te damos la bienvenida a EcoSTAN, la app para cuidar y mejorar tu ciudad.',
-      `<div class="bono">🎁 <b>${BONO} EcoPuntos de bienvenida</b><br><span style="font-size:14px;color:#2d4a3a;">Quedan guardados en tu cuenta. Podrás usarlos cuando lancemos el programa EcoPuntos (próximamente).</span></div>
+      `<div class="bono">🎁 <b>${BONO} EcoPuntos de bienvenida</b><br><span style="font-size:14px;color:#2d4a3a;"><b style="font-size:14px;">Próximamente.</b> Ya están reservados para ti: cuando se habilite el programa EcoPuntos se sumarán a tu cuenta.</span></div>
        <ol class="pasos"><li>Vuelve a la app de EcoSTAN e inicia sesión con tu correo y la contraseña que acabas de crear.</li><li>Completa tus datos personales en el menú.</li><li>Entra a Educación Ambiental, responde la trivia del día y haz crecer tu árbol 🌳.</li><li>Reporta lo que veas en tu barrio para una ciudad más limpia.</li></ol>`);
     db.auth.signOut().catch(() => {});
   }

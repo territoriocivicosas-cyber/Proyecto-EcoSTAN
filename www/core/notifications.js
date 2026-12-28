@@ -14,7 +14,7 @@ const TABLAS_REPORTES = ['reportes_retiro', 'reportes_abandonados', 'reportes_vi
 
 const CANAL_NOTIFICACIONES = {
     id: 'ciudad-limpia-alertas-v2',   // v2: Android no actualiza un canal ya creado; uno nuevo garantiza sonido y prioridad máxima
-    name: 'Alertas Ciudad Limpia',
+    name: 'Alertas EcoSTAN',
     description: 'Avisos sobre tus reportes y mensajes de la administración',
     importance: 5,
     visibility: 1,
@@ -269,14 +269,14 @@ export async function registrarNotificacionesPush() {
         // Con la app abierta FCM no muestra la bandeja: se guarda en la campana y se avisa con un toast
         await plugins.PushNotifications.addListener('pushNotificationReceived', (n) => {
             const d = n?.data || {};
-            const nueva = registrarNovedadCampana({ id: 'push-' + (n.id || Date.now()), titulo: n.title || 'Ciudad Limpia', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
+            const nueva = registrarNovedadCampana({ id: 'push-' + (n.id || Date.now()), titulo: n.title || 'EcoSTAN', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
             if (nueva) mostrarToast(`🔔 ${n.title || 'Nueva notificación'}`);
         });
 
         // Al tocar la notificación se abre el reporte correspondiente y directamente su chat
         await plugins.PushNotifications.addListener('pushNotificationActionPerformed', (accion) => {
             const datos = accion?.notification?.data || {};
-            registrarNovedadCampana({ id: 'push-' + (accion?.notification?.id || Date.now()), titulo: accion?.notification?.title || 'Ciudad Limpia', mensaje: accion?.notification?.body || '', tipo: datos.tipo, destino: datos.destino, url: datos.url, datos });
+            registrarNovedadCampana({ id: 'push-' + (accion?.notification?.id || Date.now()), titulo: accion?.notification?.title || 'EcoSTAN', mensaje: accion?.notification?.body || '', tipo: datos.tipo, destino: datos.destino, url: datos.url, datos });
             navegarADestino(datos);
         });
 
@@ -305,7 +305,7 @@ async function sincronizarNotificacionesEntregadas() {
         const { notifications } = await plugins.PushNotifications.getDeliveredNotifications();
         (notifications || []).forEach(n => {
             const d = n.data || {};
-            registrarNovedadCampana({ id: 'push-' + n.id, titulo: n.title || 'Ciudad Limpia', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
+            registrarNovedadCampana({ id: 'push-' + n.id, titulo: n.title || 'EcoSTAN', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
         });
     } catch (e) { /* no disponible en el navegador */ }
 }
@@ -368,7 +368,7 @@ export function escucharAlertasGeneralesYChat() {
             const esMio = await reporteEsDelUsuario(mensajeNuevo.tabla_origen, mensajeNuevo.reporte_id, miEmailUsuario);
             if (!esMio) return;
 
-            dispararNotificacionMovil("Ciudad Limpia - Respuesta Oficial", mensajeNuevo.mensaje);
+            dispararNotificacionMovil("EcoSTAN - Respuesta Oficial", mensajeNuevo.mensaje);
             mostrarToast("¡Tienes nueva respuesta de la administración en tu chat!");
             emitir(EVENTOS.CHAT_NUEVO, { reporteId: mensajeNuevo.reporte_id });
         })
@@ -411,7 +411,7 @@ export function escucharAlertasGeneralesYChat() {
         .channel('canal-avisos-generales')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'avisos_institucionales' }, payload => {
             if (payload.new) {
-                dispararNotificacionMovil("Aviso Importante - Ciudad Limpia", payload.new.titulo || "Nueva actualización institucional disponible.");
+                dispararNotificacionMovil("Aviso Importante - EcoSTAN", payload.new.titulo || "Nueva actualización institucional disponible.");
                 mostrarToast("📢 Nuevo aviso general publicado.");
             }
         })

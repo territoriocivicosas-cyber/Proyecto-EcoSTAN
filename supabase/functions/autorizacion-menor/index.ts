@@ -37,7 +37,7 @@ function codigoAleatorio(): string {
 }
 
 function htmlCorreo(codigo: string, menor: string, menorEmail: string, responsable: string) {
-  return `<!DOCTYPE html><html lang="es"><body style="margin:0;padding:0;background:#eef5f0;font-family:Arial,Helvetica,sans-serif;">
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta http-equiv="Content-Language" content="es"></head><body lang="es" style="margin:0;padding:0;background:#eef5f0;font-family:Arial,Helvetica,sans-serif;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef5f0;padding:24px 12px;"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:16px;overflow:hidden;">
 <tr><td style="background:#1b4332;padding:22px;text-align:center;color:#fff;font-size:22px;font-weight:bold;">♻️ EcoSTAN</td></tr>
@@ -46,7 +46,7 @@ function htmlCorreo(codigo: string, menor: string, menorEmail: string, responsab
 <p style="margin:0 0 12px;"><b>${esc(menor)}</b> (${esc(menorEmail)}) se registró en <b>EcoSTAN</b>, una app de participación ciudadana y educación ambiental de Santander, e indicó que es menor de 18 años y que tú eres su responsable.</p>
 <p style="margin:0 0 12px;">Si autorizas que use la app y que tratemos sus datos personales según nuestra Política de Tratamiento de Datos (Ley 1581 de 2012), entrégale este código para que lo escriba en la app:</p>
 <div style="text-align:center;margin:18px 0;"><span style="display:inline-block;background:#e9f5ee;border:1px solid #b7dfc6;border-radius:12px;padding:14px 26px;font-size:30px;letter-spacing:8px;font-weight:bold;color:#1b4332;">${codigo}</span></div>
-<p style="margin:0 0 12px;font-size:13px;color:#666;">El código vence en ${MINUTOS_VIGENCIA} minutos. Al entregarlo confirmas que eres su madre, padre, tutor(a) legal o responsable y que supervisarás su uso. Puedes revocar esta autorización cuando quieras escribiendo a territoriocivicosas@gmail.com o al WhatsApp 314 577 3872.</p>
+<p style="margin:0 0 12px;font-size:13px;color:#666;">El código vence en ${MINUTOS_VIGENCIA} minutos. Al entregarlo confirmas que eres su madre, padre, tutor(a) legal o responsable y que supervisarás su uso. Puedes revocar esta autorización cuando quieras escribiendo a contacto@territoriocivico.com o al WhatsApp 314 577 3872.</p>
 <p style="margin:0;font-size:13px;color:#666;">Si no reconoces esta solicitud, ignora este correo: sin el código no se completa la autorización.</p>
 </td></tr>
 <tr><td style="background:#f6f8f7;padding:16px;color:#888;font-size:11px;text-align:center;">EcoSTAN · Territorio Cívico · Bucaramanga, Santander, Colombia<br>Este es un correo automático, no lo respondas directamente.</td></tr>

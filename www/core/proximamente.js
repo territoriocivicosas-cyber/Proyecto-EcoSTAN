@@ -51,7 +51,8 @@ export function abrirEcoPuntosProximamente() {
         <span class="rp-insignia">Próximamente</span>
         <h3>EcoPuntos</h3>
         <p>Estamos preparando un programa para reconocer a quienes reciclan bien: entregar tu material a un reciclador verificado sumará <b>EcoPuntos</b> que podrás cambiar por beneficios en comercios de tu barrio.</p>
-        <p>Antes de lanzarlo publicaremos sus reglas y te pediremos aceptarlas. Por ahora no hay saldos ni canjes.</p>
+        <p>Antes de lanzarlo publicaremos sus reglas y te pediremos aceptarlas. Por ahora no se pueden usar ni canjear.</p>
+        <p>🎁 Si recibiste <b>EcoPuntos de bienvenida</b> al registrarte, ya están reservados: cuando se habilite el programa se sumarán a tu cuenta.</p>
         <p class="rp-destacado">Mientras tanto: ¡haz crecer tu árbol! 🌳</p>
         <ul class="rp-lista">
             <li>Responde la <b>trivia diaria</b>: +20 hojas 🍃 si aciertas.</li>
