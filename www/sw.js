@@ -1,6 +1,6 @@
 // Sube este número cada vez que cambies archivos de la app,
 // así el navegador sabe que debe reemplazar la caché vieja.
-const CACHE_NAME = 'ecostan-store-v24';
+const CACHE_NAME = 'ecostan-store-v25';
 
 const ARCHIVOS_PARA_CACHE = [
   '/',
@@ -16,6 +16,7 @@ const ARCHIVOS_PARA_CACHE = [
   '/core/supabaseClient.js',
   '/core/authService.js',
   '/core/utils.js',
+  '/core/ver-clave.js',
   '/core/navigation.js',
   '/core/notifications.js',
   '/core/views.js',
