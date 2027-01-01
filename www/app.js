@@ -13,6 +13,7 @@ import {
     cargarConfigAlertasApp, cargarNotificacionesServidor, escucharAlertasGeneralesYChat, escucharNotificacionesServidor,
     iniciarCampana, solicitarPermisoNotificaciones, registrarNotificacionesPush, desregistrarTokenPush
 } from './core/notifications.js';
+import { CORREO_AYUDA, EDAD_MINIMA, esMenor, llamarAutorizacion, prepararCuenta } from './core/cuenta.js';
 import { iniciarMapa, obtenerUbicacionGPS } from './modules/map_routing/map.js';
 import { iniciarColecciones } from './modules/collections/collections.js';
 import { iniciarCiudadania } from './modules/ciudadania/ciudadania.js';
@@ -71,6 +72,7 @@ function alternarBloqueMenor() {
     const bloque = document.getElementById('perfilBloqueMenor');
     if (!bloque) return;
     bloque.style.display = esMenorEnFormulario() ? 'block' : 'none';
+    alternarCamposDiscapacidad();
     const ok = document.getElementById('menorAutorizado'), pend = document.getElementById('menorPendiente');
     if (autorizacionMenor) {
         ok.style.display = 'block'; pend.style.display = 'none';
@@ -78,17 +80,6 @@ function alternarBloqueMenor() {
     } else {
         ok.style.display = 'none'; pend.style.display = 'block';
     }
-}
-
-async function llamarAutorizacion(cuerpo) {
-    const { data, error } = await supabaseClient.functions.invoke('autorizacion-menor', { body: cuerpo });
-    if (error) {
-        let msg = 'No se pudo completar. Revisa tu conexión.';
-        try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch (e) {}
-        throw new Error(msg);
-    }
-    if (data && data.error) throw new Error(data.error);
-    return data;
 }
 
 async function enviarCodigoResponsable() {
@@ -117,6 +108,7 @@ async function verificarCodigoResponsable() {
     btn.disabled = true;
     try {
         const r = await llamarAutorizacion({ accion: 'verificar', codigo });
+        guardarUsuarioLocal({ ...datosUsuarioApp(), autorizado: true });
         autorizacionMenor = { nombre_responsable: r.nombre_responsable, correo_responsable: r.correo_responsable, autorizacion_responsable_at: r.autorizado_at };
         alternarBloqueMenor();
         mostrarToast('¡Listo! Tu responsable te autorizó. Ya puedes guardar tus datos.');
@@ -137,14 +129,17 @@ function pintarDiscapacidad(p) {
 }
 
 function alternarCamposDiscapacidad() {
-    const si = document.getElementById('perfilDiscapacidad')?.value === 'si';
+    // A los menores no se les pregunta este dato
+    const caja = document.getElementById('perfilCajaDiscapacidad');
+    if (caja) caja.style.display = esMenorEnFormulario() ? 'none' : 'block';
+    const si = !esMenorEnFormulario() && document.getElementById('perfilDiscapacidad')?.value === 'si';
     const bloque = document.getElementById('perfilBloqueDiscapacidad');
     if (bloque) bloque.style.display = si ? 'block' : 'none';
 }
 
 // Devuelve los campos a guardar, o null si falta algo (con aviso al usuario)
 function leerDiscapacidad() {
-    const valor = document.getElementById('perfilDiscapacidad')?.value || '';
+    const valor = esMenorEnFormulario() ? '' : (document.getElementById('perfilDiscapacidad')?.value || '');
     if (valor !== 'si') return { discapacidad: valor || null, tipos_discapacidad: null, autoriza_dato_sensible: false };
     const tipos = [...document.querySelectorAll('#perfilTiposDiscapacidad input:checked')].map(c => c.value);
     if (!tipos.length) { mostrarToast('Marca al menos un tipo de discapacidad, o elige "Prefiero no responder".'); return null; }
@@ -163,6 +158,9 @@ async function guardarDatosPersonales(event) {
     event.preventDefault();
     const valor = id => document.getElementById(id)?.value;
 
+    const edadNueva = parseInt(valor('perfilEdad'), 10), antes = datosUsuarioApp();
+    if (edadNueva < EDAD_MINIMA) { mostrarToast(`Para tener una cuenta debes tener ${EDAD_MINIMA} años o más.`); return; }
+    if (esMenor(antes) && edadNueva > Number(antes.edad) + 1) { mostrarToast(`Para corregir tu edad escríbenos a ${CORREO_AYUDA}.`); return; }
     if (esMenorEnFormulario() && !autorizacionMenor) {
         mostrarToast('Como eres menor de 18 años, primero necesitas la autorización de tu padre, madre o responsable.');
         document.getElementById('perfilBloqueMenor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -184,6 +182,7 @@ async function guardarDatosPersonales(event) {
         return;
     }
 
+    if (esMenor(antes) !== esMenor(usuario)) { window.location.reload(); return; }   // cambian las opciones disponibles
     mostrarToast("¡Datos personales actualizados correctamente!");
     mostrarSeccion('inicio', true);
     ofrecerJunta();   // con el barrio guardado, se le invita a su junta de acción comunal
@@ -279,6 +278,7 @@ alDOMListo(async () => {
     iniciarNavegacion();
 
     verificarEstadoUsuarioSidebar();
+    if (!(await prepararCuenta())) return;   // cuenta en pausa o sin edad: no se carga nada más
     verificarPoliticasPrimeraVez();
 
     iniciarMapa();

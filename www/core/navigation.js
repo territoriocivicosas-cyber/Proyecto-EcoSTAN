@@ -144,7 +144,7 @@ export function seccionActualNavegacion() {
 
 export function hayModalObligatorioAbierto() {
     const modal = document.getElementById('modalPoliticas');
-    return !!(modal && modal.classList.contains('activo'));
+    return !!(modal && modal.classList.contains('activo')) || !!document.getElementById('modalCuenta');   // cuenta en pausa (cuenta.js)
 }
 
 // Retrocede un solo paso en la pila de pantallas (nunca cierra la app)

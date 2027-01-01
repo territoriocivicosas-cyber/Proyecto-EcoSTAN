@@ -9,6 +9,8 @@ import { supabaseClient } from './supabaseClient.js';
 import { datosUsuarioApp, emailUsuarioApp, estaLogueado } from './authService.js';
 import { plugins, escaparHtml, normalizarTexto, mostrarToast, emitir, EVENTOS, abrirEnlaceExterno } from './utils.js';
 import { mostrarSeccion, registrarCapaCerrable } from './navigation.js';
+import { avisosWebConfigurados } from './firebase-web.js';
+import { iniciarAvisosWeb } from './avisos-web.js';
 
 const TABLAS_REPORTES = ['reportes_retiro', 'reportes_abandonados', 'reportes_violencia_animal', 'reportes_ciudadania', 'reportes_reciclaje'];
 
@@ -204,7 +206,7 @@ export async function solicitarPermisoNotificaciones() {
             console.warn("Error al solicitar permisos locales de Capacitor:", e);
         }
         canalNotificacionesCreado = await crearCanalNotificaciones(plugins.LocalNotifications);
-    } else if ("Notification" in window) {
+    } else if ("Notification" in window && !avisosWebConfigurados()) {   // en la web se pide con el botón "Activar avisos"
         if (Notification.permission !== "granted" && Notification.permission !== "denied") {
             try { await Notification.requestPermission(); } catch (e) {}
         }
@@ -238,7 +240,14 @@ export function dispararNotificacionMovil(titulo, mensaje, extra) {
 }
 
 export async function registrarNotificacionesPush() {
-    if (!plugins.PushNotifications || !supabaseClient) return;      
+    if (!supabaseClient) return;
+    if (!plugins.PushNotifications) {
+        iniciarAvisosWeb(
+            a => registrarNovedadCampana({ id: a.datos?.clave || a.id, titulo: a.titulo, mensaje: a.mensaje, tipo: a.datos?.tipo, destino: a.datos?.destino, url: a.datos?.url, datos: a.datos }),
+            navegarADestino);
+        abrirAvisoDelEnlace();
+        return;
+    }
     if (!estaLogueado()) return;
     const emailUsuario = emailUsuarioApp();
 
@@ -269,14 +278,14 @@ export async function registrarNotificacionesPush() {
         // Con la app abierta FCM no muestra la bandeja: se guarda en la campana y se avisa con un toast
         await plugins.PushNotifications.addListener('pushNotificationReceived', (n) => {
             const d = n?.data || {};
-            const nueva = registrarNovedadCampana({ id: 'push-' + (n.id || Date.now()), titulo: n.title || 'EcoSTAN', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
+            const nueva = registrarNovedadCampana({ id: d.clave || 'push-' + (n.id || Date.now()), titulo: n.title || 'EcoSTAN', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
             if (nueva) mostrarToast(`🔔 ${n.title || 'Nueva notificación'}`);
         });
 
         // Al tocar la notificación se abre el reporte correspondiente y directamente su chat
         await plugins.PushNotifications.addListener('pushNotificationActionPerformed', (accion) => {
             const datos = accion?.notification?.data || {};
-            registrarNovedadCampana({ id: 'push-' + (accion?.notification?.id || Date.now()), titulo: accion?.notification?.title || 'EcoSTAN', mensaje: accion?.notification?.body || '', tipo: datos.tipo, destino: datos.destino, url: datos.url, datos });
+            registrarNovedadCampana({ id: datos.clave || 'push-' + (accion?.notification?.id || Date.now()), titulo: accion?.notification?.title || 'EcoSTAN', mensaje: accion?.notification?.body || '', tipo: datos.tipo, destino: datos.destino, url: datos.url, datos });
             navegarADestino(datos);
         });
 
@@ -299,13 +308,22 @@ export async function registrarNotificacionesPush() {
     }
 }
 
+// La página se abrió tocando un aviso: sw.js deja los datos en ?aviso=
+function abrirAvisoDelEnlace() {
+    const crudo = new URLSearchParams(window.location.search).get('aviso');
+    if (!crudo) return;
+    history.replaceState(history.state, '', window.location.pathname + window.location.hash);
+    if (!estaLogueado()) return;
+    try { navegarADestino(JSON.parse(crudo)); } catch (e) {}
+}
+
 // Las notificaciones que llegaron con la app cerrada y siguen en la bandeja del celular pasan a la campana
 async function sincronizarNotificacionesEntregadas() {
     try {
         const { notifications } = await plugins.PushNotifications.getDeliveredNotifications();
         (notifications || []).forEach(n => {
             const d = n.data || {};
-            registrarNovedadCampana({ id: 'push-' + n.id, titulo: n.title || 'EcoSTAN', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
+            registrarNovedadCampana({ id: d.clave || 'push-' + n.id, titulo: n.title || 'EcoSTAN', mensaje: n.body || '', tipo: d.tipo, destino: d.destino, url: d.url, datos: d });
         });
     } catch (e) { /* no disponible en el navegador */ }
 }
@@ -394,7 +412,8 @@ export function escucharAlertasGeneralesYChat() {
                 const plantilla = plantillaAppAlerta('estado_reporte', 'Actualización de Reporte #{codigo}', 'Tu reporte cambió de estado a: {estado}',
                     { codigo: reporteActualizado.codigo || reporteActualizado.id, estado: nuevoEstado.replace('_', ' ').toUpperCase() });
                 if (plantilla) {
-                    dispararNotificacionMovil(plantilla.titulo, plantilla.mensaje, { tipo: 'estado' });
+                    // Misma clave que el push (trigger eco_push_estado): así no queda repetido en la campana
+                    dispararNotificacionMovil(plantilla.titulo, plantilla.mensaje, { id: `estado-${tabla}-${reporteActualizado.id}-${nuevoEstado}-${String(reporteActualizado.cerrado_at || reporteActualizado.en_proceso_at || '').slice(0, 19).replace('T', ' ')}`, tipo: 'estado', datos: { reporte_id: String(reporteActualizado.id), tabla_origen: tabla } });
                     mostrarToast(`📢 ${plantilla.mensaje}`);
                 }
                 emitir(EVENTOS.REPORTE_ACTUALIZADO, { id: reporteActualizado.id, tabla });

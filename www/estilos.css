@@ -711,3 +711,23 @@ body {
 .calificacion-botones button.secundario { background: #fff; color: #c62828; border: 1px solid #c62828; }
 
 .eco-tarjeta { padding: 18px; font-size: 16px; line-height: 1.5; }
+
+/* CUENTA EN PAUSA Y LÍMITES PARA MENORES (core/cuenta.js) */
+.cuenta-menor .solo-adultos { display: none !important; }
+.mc-caja { max-height: 92vh; overflow-y: auto; }
+.mc-form { display: grid; gap: 12px; text-align: left; margin-bottom: 12px; }
+.mc-form[hidden] { display: none; }
+.mc-form label { display: grid; gap: 4px; font-weight: 600; font-size: 0.9rem; color: var(--primario); }
+.mc-form input, .mc-form select { width: 100%; padding: 12px; border: 1px solid var(--borde); border-radius: 8px; font-size: 16px; background: #fff; box-sizing: border-box; }
+.mc-form button { width: 100%; padding: 13px; }
+.mc-form small { color: var(--texto-secundario); }
+#mcCodigo { letter-spacing: 6px; text-align: center; font-size: 1.2rem; }
+.modal-politicas-contenido .mc-error { color: #b91c1c; margin: 0 0 8px; }
+.mc-salir { background: none; border: 0; color: var(--texto-secundario); text-decoration: underline; padding: 10px; cursor: pointer; }
+
+/* ACTIVAR AVISOS EN LA WEB (core/avisos-web.js) */
+.tarjeta-avisos { display: grid; gap: 10px; background: #e8f5e9; border-radius: var(--radio-card); padding: 14px; margin: 14px 0; }
+.tarjeta-avisos[hidden] { display: none; }
+
+.tarjeta-avisos p { margin: 2px 0 0; font-size: 0.85rem; color: #2d4a3a; }
+.tarjeta-avisos button { width: 100%; padding: 12px 14px; }

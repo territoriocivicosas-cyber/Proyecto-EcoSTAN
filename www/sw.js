@@ -1,6 +1,6 @@
 // Sube este número cada vez que cambies archivos de la app,
 // así el navegador sabe que debe reemplazar la caché vieja.
-const CACHE_NAME = 'ecostan-store-v26';
+const CACHE_NAME = 'ecostan-store-v27';
 
 const ARCHIVOS_PARA_CACHE = [
   '/',
@@ -20,6 +20,9 @@ const ARCHIVOS_PARA_CACHE = [
   '/core/navigation.js',
   '/core/notifications.js',
   '/core/views.js',
+  '/core/cuenta.js',
+  '/core/firebase-web.js',
+  '/core/avisos-web.js',
 
   // módulos (cada uno con su HTML, CSS y JS)
   '/modules/auth/login.html',
@@ -109,4 +112,36 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(request))
   );
+});
+
+/* ==========================================
+   AVISOS (push de Firebase en la página web)
+   Se muestran aunque EcoSTAN esté cerrado. Los activa core/avisos-web.js.
+========================================== */
+self.addEventListener('push', (e) => {
+  let p = {};
+  try { p = e.data ? e.data.json() : {}; } catch (err) { /* aviso sin contenido legible */ }
+  const datos = p.data || {};
+  const aviso = {
+    id: 'push-' + (p.fcmMessageId || Date.now()),
+    titulo: p.notification?.title || 'EcoSTAN',
+    mensaje: p.notification?.body || '',
+    datos
+  };
+  const opciones = { body: aviso.mensaje, icon: '/logo.png', data: datos };
+  if (datos.reporte_id) { opciones.tag = `${datos.tabla_origen}-${datos.reporte_id}`; opciones.renotify = true; }   // un solo aviso por reporte
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(aviso.titulo, opciones),
+    self.clients.matchAll({ type: 'window' }).then((v) => v.forEach((c) => c.postMessage({ tipo: 'aviso-recibido', aviso })))
+  ]));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const datos = e.notification.data || {};
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+    const abierta = ventanas.find((v) => /\/home(\.html)?$/.test(new URL(v.url).pathname));
+    if (abierta) { abierta.postMessage({ tipo: 'aviso-tocado', datos }); return abierta.focus(); }
+    return self.clients.openWindow('/home.html?aviso=' + encodeURIComponent(JSON.stringify(datos)));
+  }));
 });

@@ -58,7 +58,8 @@
     mostrado = true;
     pinta('🌱', '¡Tu cuenta está lista!', 'Te damos la bienvenida a EcoSTAN, la app para cuidar y mejorar tu ciudad.',
       `<div class="bono">🎁 <b>${BONO} EcoPuntos de bienvenida</b><br><span style="font-size:14px;color:#2d4a3a;"><b style="font-size:14px;">Próximamente.</b> Ya están reservados para ti: cuando se habilite el programa EcoPuntos se sumarán a tu cuenta.</span></div>
-       <ol class="pasos"><li>Vuelve a la app de EcoSTAN e inicia sesión con tu correo y la contraseña que acabas de crear.</li><li>Completa tus datos personales en el menú.</li><li>Entra a Educación Ambiental, responde la trivia del día y haz crecer tu árbol 🌳.</li><li>Reporta lo que veas en tu barrio para una ciudad más limpia.</li></ol>`);
+       <ol class="pasos"><li>Entra a EcoSTAN, en la app o en la página, e inicia sesión con tu correo y la contraseña que acabas de crear.</li><li>Completa tus datos personales en el menú.</li><li>Entra a Educación Ambiental, responde la trivia del día y haz crecer tu árbol 🌳.</li><li>Reporta lo que veas en tu barrio para una ciudad más limpia.</li></ol>
+       <a href="modules/auth/login.html" style="display:block;margin-top:16px;padding:14px;border-radius:10px;background:#1b4332;color:#fff;font-weight:700;text-decoration:none;">Iniciar sesión</a>`);
     db.auth.signOut().catch(() => {});
   }
 

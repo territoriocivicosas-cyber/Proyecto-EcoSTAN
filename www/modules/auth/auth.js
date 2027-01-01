@@ -22,12 +22,12 @@ export async function iniciarSesionSupabase(email, password) {
     }
 }
 
-export async function registrarUsuarioSupabase(nombre, email) {
+export async function registrarUsuarioSupabase(nombre, email, edad) {
     try {
-        const { error } = await registrarUsuario(nombre, email);
+        const { error } = await registrarUsuario(nombre, email, edad);
         if (error) { alert(error.message); return; }
 
-        alert("¡Te damos la bienvenida a EcoSTAN! Te enviamos un correo a " + String(email).trim().toLowerCase() + ". Ábrelo, toca «Crear mi contraseña» y luego vuelve aquí para iniciar sesión. Si no lo ves en unos minutos, revisa spam o promociones.");
+        alert("¡Te damos la bienvenida a EcoSTAN! Te enviamos un correo a " + String(email).trim().toLowerCase() + ". Ábrelo, toca «Crear mi contraseña» y luego vuelve aquí para iniciar sesión." + (edad < 18 ? " La primera vez que entres te pediremos el correo de tu acudiente para que autorice tu cuenta." : "") + " Si no lo ves en unos minutos, revisa spam o promociones.");
         if (typeof window.cambiarVista === 'function') window.cambiarVista('vistaLogin');
     } catch (err) {
         alert("Error inesperado en el registro.");

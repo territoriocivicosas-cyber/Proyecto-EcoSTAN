@@ -106,7 +106,7 @@ export async function iniciarSesion(email, password) {
     guardarUsuarioLocal(usuario);
     // El perfil se crea aquí (ya con sesión): al registrarse, con la confirmación de correo activa, aún no hay sesión
     try {
-        await supabaseClient.from('usuarios_registrados').upsert({ id: usuario.id, email: usuario.email, nombre: data.user.user_metadata?.nombre || null }, { ignoreDuplicates: true });
+        await supabaseClient.from('usuarios_registrados').upsert({ id: usuario.id, email: usuario.email, nombre: data.user.user_metadata?.nombre || null, edad: parseInt(data.user.user_metadata?.edad, 10) || null }, { ignoreDuplicates: true });
     } catch (e) { /* no bloquea el ingreso */ }
     return { usuario };
 }
@@ -115,12 +115,13 @@ export async function iniciarSesion(email, password) {
    (plantillas "Confirm signup" y "Magic Link"). El botón del correo abre auth-callback.html,
    que activa la cuenta y pide crear la contraseña. Si el correo ya tenía cuenta, el mismo
    enlace le permite crear una contraseña nueva. */
-export async function registrarUsuario(nombre, email) {
+export async function registrarUsuario(nombre, email, edad) {
     if (!supabaseClient) return { error: new Error('Sin conexión con Supabase.') };
     email = String(email || '').trim().toLowerCase();
     nombre = String(nombre || '').trim();
     if (!nombre) return { error: new Error('Escribe tu nombre.') };
-    const options = { shouldCreateUser: true, data: { nombre } };
+    if (!(edad >= 13)) return { error: new Error('Para crear una cuenta debes tener 13 años o más.') };
+    const options = { shouldCreateUser: true, data: { nombre, edad } };
     if (urlAuthLista()) options.emailRedirectTo = URL_WEB_AUTH;
     const { error } = await supabaseClient.auth.signInWithOtp({ email, options });
     if (error) return { error: new Error(mensajeAuth(error)) };

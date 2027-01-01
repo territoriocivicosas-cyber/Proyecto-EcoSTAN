@@ -7,6 +7,7 @@
    La sección "Mi junta" está en mi-junta.js.
 ========================================== */
 import { supabaseClient } from '../../core/supabaseClient.js';
+import { esMenor } from '../../core/cuenta.js';
 import { obtenerSesionActual } from '../../core/authService.js';
 import { escaparHtml, mostrarToast, registrarErrorApp } from '../../core/utils.js';
 import { hayModalObligatorioAbierto, mostrarSeccion, registrarCapaCerrable } from '../../core/navigation.js';
@@ -55,7 +56,7 @@ function invitar(inv) {
 // Si algo falla, no molesta al ciudadano.
 export async function ofrecerJunta() {
     try {
-        if (!supabaseClient || hayModalObligatorioAbierto() || ventana() || !(await obtenerSesionActual())) return;
+        if (!supabaseClient || esMenor() || hayModalObligatorioAbierto() || ventana() || !(await obtenerSesionActual())) return;
         const inv = await consultarInvitacion();
         if (inv?.mostrar && !hayModalObligatorioAbierto() && !ventana()) invitar(inv);
     } catch (e) { registrarErrorApp('juntas', e); }

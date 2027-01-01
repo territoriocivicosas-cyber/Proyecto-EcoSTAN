@@ -16,14 +16,14 @@
 
     <div class="quick-actions-grid" style="grid-template-columns: 1fr; gap: 15px; margin-top: 20px;">
         <!-- Bloqueada por ahora: recicladores-proximamente.js abre "Saber más" / "Quiero participar" -->
-        <button class="quick-card rp-bloqueada" onclick="mostrarSeccion('reporte-reciclaje-ciclogo')" aria-label="Entregar a Recicladores: próximamente" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
+        <button class="quick-card rp-bloqueada solo-adultos" onclick="mostrarSeccion('reporte-reciclaje-ciclogo')" aria-label="Entregar a Recicladores: próximamente" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
             <div>
                 <h3 style="margin: 0; color: var(--primario);">Entregar a Recicladores <span class="rp-insignia">Próximamente</span></h3>
                 <p style="margin: 5px 0 0 0; color: var(--texto-secundario); font-size: 0.9rem;">Cartón, plástico, ropa, metales o aparatos pequeños: recicladores verificados (CicloGo) pasarán por ellos. Toca para saber más.</p>
             </div>
         </button>
 
-        <button class="quick-card" onclick="mostrarSeccion('reporte-retirar-residuo')" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
+        <button class="quick-card solo-adultos" onclick="mostrarSeccion('reporte-retirar-residuo')" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
             <div>
                 <h3 style="margin: 0; color: var(--primario);">Necesito retirar un residuo</h3>
                 <p style="margin: 5px 0 0 0; color: var(--texto-secundario); font-size: 0.9rem;">Solicita el retiro de muebles, electrodomésticos, escombros, podas, llantas y otros voluminosos.</p>
@@ -44,7 +44,7 @@
             </div>
         </button>
 
-        <button class="quick-card" onclick="mostrarSeccion('reporte-ciudadania-activa')" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
+        <button class="quick-card solo-adultos" onclick="mostrarSeccion('reporte-ciudadania-activa')" style="display: flex; align-items: center; padding: 20px; text-align: left; height: auto;">
             <div>
                 <h3 style="margin: 0; color: var(--primario);">Ciudadanía Activa</h3>
                 <p style="margin: 5px 0 0 0; color: var(--texto-secundario); font-size: 0.9rem;">Propuestas, participación y veeduría ambiental ciudadana.</p>
